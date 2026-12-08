@@ -1,0 +1,39 @@
+{% extends "cotizador/base.html" %}
+
+{% block titulo %}Ingresar{% endblock %}
+
+{% block cuerpo %}
+  <div class="card" style="max-width: 380px; margin: 40px auto;">
+    <h1>Ingresar</h1>
+    <p class="sub">Cotizador de fletes marítimos Asia → Chile</p>
+
+    {% if form.non_field_errors %}
+      <div class="msg error">
+        {% for error in form.non_field_errors %}
+          {{ error }}
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    <form method="post">
+      {% csrf_token %}
+      {% if next %}
+        <input type="hidden" name="next" value="{{ next }}">
+      {% endif %}
+
+      <p>
+        <label for="id_username">Usuario</label>
+        <input id="id_username" name="username" autocomplete="username" required autofocus>
+      </p>
+
+      <p>
+        <label for="id_password">Contraseña</label>
+        <input id="id_password" name="password" type="password" autocomplete="current-password" required>
+      </p>
+
+      <button type="submit" style="width: 100%;">Entrar</button>
+    </form>
+
+    <p class="nota">Las cuentas las crea el administrador del sistema.</p>
+  </div>
+{% endblock %}

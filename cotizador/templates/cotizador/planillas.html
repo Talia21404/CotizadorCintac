@@ -1,0 +1,84 @@
+{% extends "cotizador/base.html" %}
+
+{% block titulo %}Planillas{% endblock %}
+
+{% block cuerpo %}
+  <h1>Planillas de tarifas</h1>
+  <p class="sub">Se conservan las últimas 5; una está vigente y es la que usa el cotizador.</p>
+
+  <div class="card">
+    <h2 style="margin-top: 0;">Cargar planilla</h2>
+    <form method="post" action="{% url 'subir' %}" enctype="multipart/form-data" id="fsubir">
+      {% csrf_token %}
+      <div class="row">
+        <input type="file" name="archivo" accept=".xlsx" required style="max-width: 420px;">
+        <button type="submit">Subir y validar</button>
+        <a class="btn sec" href="{% url 'descargar_plantilla' %}">Descargar planilla de ejemplo</a>
+      </div>
+      <p class="nota">
+        Solo .xlsx de hasta {{ maxmb }} MB. Se lee la hoja cuyo nombre contenga «Tarifas». La planilla original nunca se modifica.
+        La planilla de ejemplo trae tarifas <b>ilustrativas</b> y tres problemas a propósito (Clave inconsistente y una ruta repetida) para probar la revisión.
+      </p>
+    </form>
+  </div>
+
+  <div class="card">
+    <table>
+      <thead>
+        <tr>
+          <th>N°</th>
+          <th>Archivo</th>
+          <th>Fecha</th>
+          <th>Subida por</th>
+          <th class="n">Rutas</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in cargas %}
+          <tr>
+            <td>{{ c.id }}</td>
+            <td>
+              {{ c.archivo }}
+              {% if c.vigente %}
+                <span class="tag v">vigente</span>
+              {% endif %}
+            </td>
+            <td>{{ c.fecha|date:"Y-m-d H:i" }}</td>
+            <td>{{ c.subido_por.username|default:"—" }}</td>
+            <td class="n">{{ c.n }}</td>
+            <td class="n">
+              {% if not c.vigente %}
+                <form method="post" action="{% url 'hacer_vigente' c.id %}">
+                  {% csrf_token %}
+                  <button type="submit" class="sec btn" style="padding: 4px 10px;">Hacer vigente</button>
+                </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr>
+            <td colspan="6">Aún no hay planillas cargadas.</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+<script>
+  const formSubir = document.getElementById("fsubir");
+  if (formSubir) {
+    formSubir.addEventListener("submit", function (e) {
+      const tieneCargas = formSubir.dataset.tieneCargas === "1";
+      if (tieneCargas && !confirm("Se creará una nueva planilla vigente (se conservan las últimas 5). ¿Continuar?")) {
+        e.preventDefault();
+      }
+    });
+    
+  }
+</script>
+<form method="post" action="{% url 'subir' %}" enctype="multipart/form-data" id="fsubir" data-tiene-cargas="{% if cargas %}1{% else %}0{% endif %}">
+  {% csrf_token %}
+  ...
+</form>
+{% endblock %}

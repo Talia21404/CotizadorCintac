@@ -1,0 +1,63 @@
+from django.conf import settings
+from django.db import models
+
+
+class Carga(models.Model):
+    archivo = models.CharField(max_length=200)
+    fecha = models.DateTimeField(auto_now_add=True)
+    subido_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
+    vigente = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ['-id']
+
+    def __str__(self):
+        return f"{self.archivo} ({'Vigente' if self.vigente else 'Histórica'})"
+
+
+class Tarifa(models.Model):
+    carga = models.ForeignKey(Carga, on_delete=models.CASCADE, related_name='tarifas')
+    origen = models.CharField(max_length=120)
+    pais = models.CharField(max_length=120)
+    destino = models.CharField(max_length=120)
+    tipo = models.CharField(max_length=60)
+    t20min = models.DecimalField(max_digits=12, decimal_places=2)
+    t20max = models.DecimalField(max_digits=12, decimal_places=2)
+    t40min = models.DecimalField(max_digits=12, decimal_places=2)
+    t40max = models.DecimalField(max_digits=12, decimal_places=2)
+    tmin = models.PositiveIntegerField()
+    tmax = models.PositiveIntegerField()
+    fuente = models.CharField(max_length=200, blank=True, default='')
+    manual = models.BooleanField(default=False)
+
+    class Meta:
+        unique_together = ('carga', 'origen', 'destino')
+        ordering = ['origen', 'destino']
+
+
+class Cotizacion(models.Model):
+    numero = models.PositiveIntegerField(unique=True)
+    fecha = models.DateTimeField(auto_now_add=True)
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
+    carga = models.ForeignKey(Carga, on_delete=models.SET_NULL, null=True, blank=True)
+    origen = models.CharField(max_length=120)
+    destino = models.CharField(max_length=120)
+    modo = models.CharField(max_length=20)
+    resumen = models.CharField(max_length=120)
+    tc = models.DecimalField(max_digits=10, decimal_places=2)
+    total_min = models.DecimalField(max_digits=14, decimal_places=2)
+    total_max = models.DecimalField(max_digits=14, decimal_places=2)
+    detalle = models.JSONField(default=dict)
+
+    class Meta:
+        ordering = ['-numero']

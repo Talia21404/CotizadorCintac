@@ -1,0 +1,126 @@
+{% extends "cotizador/base.html" %}
+{% load cotizador_filters %}
+
+{% block titulo %}Revisar planilla{% endblock %}
+
+{% block cuerpo %}
+  <h1>Revisar «{{ pend.archivo }}»</h1>
+  <p class="sub">
+    {{ pend.filas|length }} filas leídas. Nada cambia hasta que confirme; puede cancelar en cualquier momento.
+  </p>
+
+  <form method="post">
+    {% csrf_token %}
+
+    {% if paso == 2 %}
+      {% for k, v in form.items %}
+        {% if k != "csrfmiddlewaretoken" and k != "accion" and "dup_" not in k %}
+          <input type="hidden" name="{{ k }}" value="{{ v }}">
+        {% endif %}
+      {% endfor %}
+    {% endif %}
+
+    {% if invalidas_ctx and paso == 1 %}
+      <div class="card">
+        <h2 style="margin-top: 0;">Filas con problemas ({{ invalidas_ctx|length }})</h2>
+        <p class="nota">El sistema no decide por usted: ignore cada fila o corríjala.</p>
+
+        {% for item in invalidas_ctx %}
+          <div style="border-top: 1px solid var(--borde); padding: 12px 0;">
+            <b>Fila {{ item.fila_num }}</b> — {{ item.origen }} → {{ item.destino }}
+
+            <ul class="error" style="margin: 4px 0;">
+              {% for err_item in item.errores %}
+                <li>{{ err_item.label }}: {{ err_item.msg }}</li>
+              {% endfor %}
+            </ul>
+
+            <div class="row">
+              <label style="font-weight: 400;">
+                <input
+                  type="radio"
+                  name="{{ item.dec_name }}"
+                  value="ignorar"
+                  style="width: auto;"
+                  {% if item.dec_actual == "ignorar" %}checked{% endif %}
+                >
+                Ignorar fila
+              </label>
+
+              <label style="font-weight: 400;">
+                <input
+                  type="radio"
+                  name="{{ item.dec_name }}"
+                  value="corregir"
+                  style="width: auto;"
+                  {% if item.dec_actual == "corregir" %}checked{% endif %}
+                >
+                Corregir
+              </label>
+            </div>
+
+            <div class="grid" style="margin-top: 8px; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));">
+              {% for campo in item.campos %}
+                <div>
+                  <label style="font-weight: 400;">{{ campo.label }}</label>
+                  <input
+                    name="{{ campo.input_name }}"
+                    value="{{ campo.valor }}"
+                    {% if campo.tiene_error %}style="border-color: #b3261e;"{% endif %}
+                  >
+                </div>
+              {% endfor %}
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    {% if dup_ctx %}
+      <div class="card">
+        <h2 style="margin-top: 0;">Rutas repetidas</h2>
+        <p class="nota">Elija qué tarifa usar para cada ruta. No hay ninguna opción preseleccionada.</p>
+
+        {% for grupo in dup_ctx %}
+          <div style="border-top: 1px solid var(--borde); padding: 10px 0;">
+            <b>{{ grupo.origen }} → {{ grupo.destino }}</b>
+
+            {% for op in grupo.opciones %}
+              <label style="font-weight: 400; display: block; margin-top: 6px;">
+                <input
+                  type="radio"
+                  name="{{ grupo.input_name }}"
+                  value="{{ op.idx }}"
+                  style="width: auto;"
+                  required
+                >
+                20' US$ {{ op.tarifa.t20min|clp }}–{{ op.tarifa.t20max|clp }} ·
+                40' US$ {{ op.tarifa.t40min|clp }}–{{ op.tarifa.t40max|clp }} ·
+                tránsito {{ op.tarifa.tmin }}–{{ op.tarifa.tmax }} d ·
+                {{ op.tarifa.tipo }} ·
+                fuente: {{ op.tarifa.fuente|default:"—" }}
+              </label>
+            {% endfor %}
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    {% if not invalidas_ctx and not dup_ctx %}
+      <div class="card">Todas las filas son válidas y no hay rutas repetidas.</div>
+    {% endif %}
+
+    <div class="row">
+      <button type="submit" name="accion" value="confirmar">
+        {% if invalidas_ctx and paso == 1 %}
+          Continuar
+        {% else %}
+          Confirmar y cargar
+        {% endif %}
+      </button>
+      <button type="submit" name="accion" value="cancelar" class="sec btn" formnovalidate>
+        Cancelar importación
+      </button>
+    </div>
+  </form>
+{% endblock %}

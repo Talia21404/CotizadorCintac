@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}Cotizador de fletes{% endblock %} · CINTAC</title>
+
+  <style>
+    :root {
+      --naranja: #d9531e;
+      --oscuro: #1f2933;
+      --gris: #f4f1ee;
+      --borde: #ddd5cd;
+      --ok: #2f7d4f;
+      --err: #b3261e;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font: 15px/1.5 system-ui, Segoe UI, Roboto, sans-serif;
+      color: var(--oscuro);
+      background: var(--gris);
+    }
+
+    /* Encabezado y navegación */
+    header {
+      background: var(--oscuro);
+      color: #fff;
+    }
+
+    .bar {
+      max-width: 1040px;
+      margin: auto;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      flex-wrap: wrap;
+    }
+
+    .logo {
+      font-weight: 800;
+      letter-spacing: .08em;
+      font-size: 20px;
+    }
+
+    .logo b {
+      color: var(--naranja);
+    }
+
+    nav {
+      display: flex;
+      gap: 6px;
+      flex: 1;
+    }
+
+    nav a {
+      color: #ddd;
+      text-decoration: none;
+      padding: 6px 12px;
+      border-radius: 6px;
+    }
+
+    nav a:hover,
+    nav a.on {
+      background: #33414f;
+      color: #fff;
+    }
+
+    .quien {
+      font-size: 13px;
+      color: #bbb;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+
+    /* Contenedor principal y tipografía */
+    main {
+      max-width: 1040px;
+      margin: 26px auto;
+      padding: 0 20px;
+    }
+
+    h1 {
+      font-size: 24px;
+      margin: 0 0 4px;
+    }
+
+    h2 {
+      font-size: 18px;
+      margin: 26px 0 8px;
+    }
+
+    .sub {
+      color: #66717c;
+      margin: 0 0 20px;
+    }
+
+    /* Tarjetas, formularios y botones */
+    .card {
+      background: #fff;
+      border: 1px solid var(--borde);
+      border-radius: 10px;
+      padding: 20px;
+      margin-bottom: 18px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+    }
+
+    label {
+      display: block;
+      font-weight: 600;
+      font-size: 13px;
+      margin-bottom: 4px;
+    }
+
+    input,
+    select {
+      width: 100%;
+      padding: 9px 10px;
+      border: 1px solid #c9bfb5;
+      border-radius: 6px;
+      font: inherit;
+      background: #fff;
+    }
+
+    input:focus,
+    select:focus {
+      outline: 2px solid var(--naranja);
+      outline-offset: 0;
+    }
+
+    .help {
+      font-size: 12px;
+      color: #66717c;
+      margin-top: 3px;
+    }
+
+    .error {
+      color: var(--err);
+      font-size: 12.5px;
+      margin-top: 3px;
+    }
+
+    button,
+    .btn {
+      background: var(--naranja);
+      color: #fff;
+      border: 0;
+      border-radius: 6px;
+      padding: 10px 18px;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-block;
+    }
+
+    button:hover,
+    .btn:hover {
+      filter: brightness(.92);
+    }
+
+    .sec {
+      background: #fff;
+      color: var(--oscuro);
+      border: 1px solid #c9bfb5;
+    }
+
+    .link {
+      background: none;
+      color: #ddd;
+      padding: 0;
+      border: 0;
+      text-decoration: underline;
+      font-weight: 400;
+    }
+
+    /* Mensajes y tablas */
+    .msg {
+      padding: 10px 14px;
+      border-radius: 6px;
+      margin-bottom: 12px;
+      border: 1px solid;
+    }
+
+    .msg.ok {
+      background: #e8f4ec;
+      border-color: #a9d3b8;
+    }
+
+    .msg.error {
+      background: #fbeae8;
+      border-color: #e6aaa5;
+    }
+
+    .msg.info {
+      background: #eef3f8;
+      border-color: #b9cadb;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+
+    th {
+      background: #f3e2d6;
+      text-align: left;
+    }
+
+    th,
+    td {
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--borde);
+      vertical-align: top;
+    }
+
+    td.n,
+    th.n {
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    /* Etiquetas y utilidades */
+    .tag {
+      display: inline-block;
+      font-size: 11.5px;
+      padding: 1px 8px;
+      border-radius: 99px;
+      background: #eee;
+      margin-left: 6px;
+    }
+
+    .tag.v {
+      background: #d7ecdf;
+      color: var(--ok);
+    }
+
+    .tag.w {
+      background: #fde9c9;
+      color: #8a5a00;
+    }
+
+    .best {
+      border: 2px solid var(--naranja);
+    }
+
+    .big {
+      font-size: 26px;
+      font-weight: 800;
+    }
+
+    .nota {
+      font-size: 12.5px;
+      color: #66717c;
+    }
+
+    .row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .hide {
+      display: none;
+    }
+
+    @media print {
+      @page {
+        size: A4 portrait;
+        margin: 14mm;
+      }
+
+      body {
+        background: #ffffff !important;
+        color: #111827 !important;
+        font-size: 11pt;
+        line-height: 1.45;
+      }
+
+      .noprint,
+      nav,
+      header,
+      form#f,
+      button,
+      .btn {
+        display: none !important;
+      }
+
+      .card {
+        box-shadow: none !important;
+        border: 1px solid #d1d5db !important;
+        border-radius: 8px !important;
+        padding: 14px 16px !important;
+        margin-bottom: 12px !important;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+
+      .card.best {
+        border: 2px solid #15803d !important;
+        background: #f0fdf4 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+
+      .big {
+        font-size: 16pt !important;
+        font-weight: 700;
+        margin: 6px 0;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 10pt;
+      }
+
+      th, td {
+        border-bottom: 1px solid #e5e7eb;
+        padding: 6px 8px;
+      }
+
+      .tag {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  {% with url_name=request.resolver_match.url_name %}
+    <header>
+      <div class="bar">
+        <div class="logo">CIN<b>TAC</b></div>
+
+        {% if request.user.is_authenticated %}
+          <nav>
+            <a href="{% url 'cotizar' %}" class="{% if url_name == 'cotizar' %}on{% endif %}">Cotizar</a>
+            <a href="{% url 'historial' %}" class="{% if url_name == 'historial' %}on{% endif %}">Historial</a>
+            {% if request.user.is_staff %}
+              <a href="{% url 'planillas' %}" class="{% if url_name == 'planillas' or url_name == 'revisar' %}on{% endif %}">Planillas</a>
+            {% endif %}
+          </nav>
+
+          <div class="quien">
+            <span>{{ request.user.username }}{% if request.user.is_staff %} · administrador{% endif %}</span>
+            <form method="post" action="{% url 'logout' %}">
+              {% csrf_token %}
+              <button type="submit" class="link">Cerrar sesión</button>
+            </form>
+          </div>
+        {% else %}
+          <span style="color: #bbb;">Cotizador de fletes marítimos</span>
+        {% endif %}
+      </div>
+    </header>
+  {% endwith %}
+
+  <main>
+    {% for message in messages %}
+      <div class="msg {% if 'success' in message.tags %}ok{% elif 'error' in message.tags %}error{% else %}info{% endif %}">
+        {{ message }}
+      </div>
+    {% endfor %}
+
+    {% block cuerpo %}{% endblock %}
+  </main>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{% extends "cotizador/base.html" %}
+
+{% block titulo %}Error {{ codigo|default:"400" }}{% endblock %}
+
+{% block cuerpo %}
+  <div class="card">
+    <h1>Error {{ codigo|default:"400" }}</h1>
+    <p>{{ msg|default:"No se pudo completar la solicitud." }}</p>
+    <a class="btn sec" href="{% url 'cotizar' %}">Volver al inicio</a>
+  </div>
+{% endblock %}

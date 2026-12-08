@@ -1,0 +1,230 @@
+{% extends "cotizador/base.html" %}
+{% load cotizador_filters %}
+
+{% block titulo %}Cotizar{% endblock %}
+
+{% block cuerpo %}
+  <h1 class="noprint">Cotizar flete marítimo</h1>
+  <p class="sub noprint">
+    Planilla vigente: <b>{{ carga.archivo }}</b> ({{ carga.fecha|date:"Y-m-d" }}).
+    Valores en US$ por contenedor; el cálculo es un rango referencial.
+  </p>
+
+  {% if err.general or err.ruta %}
+    <div class="msg error">{{ err.general|default:err.ruta }}</div>
+  {% endif %}
+
+  <form method="get" class="card noprint" id="f">
+    <div class="grid">
+      <div>
+        <label for="id_origen">Puerto de origen</label>
+        <select id="id_origen" name="origen" required>
+          {% for o in origenes %}
+            <option value="{{ o }}" {% if d.origen == o %}selected{% endif %}>{{ o }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div>
+        <label for="id_destino">Puerto de destino</label>
+        <select id="id_destino" name="destino" required>
+          {% for dest in destinos %}
+            <option value="{{ dest }}" {% if d.destino == dest %}selected{% endif %}>{{ dest }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div>
+        <label for="modo">Modo de cálculo</label>
+        <select id="modo" name="modo">
+          <option value="peso" {% if d.modo == "peso" %}selected{% endif %}>Por peso</option>
+          <option value="contenedores" {% if d.modo == "contenedores" %}selected{% endif %}>Por contenedores</option>
+        </select>
+      </div>
+
+      <div id="bp">
+        <label for="id_peso">Peso de la carga</label>
+        <div class="row" style="gap: 8px; align-items: stretch;">
+          <input
+            id="id_peso"
+            name="peso"
+            inputmode="decimal"
+            value="{{ d.peso|default:'' }}"
+            placeholder="48000 o 48"
+            style="flex: 1;"
+          >
+          <select id="id_unidad_peso" name="unidad_peso" style="width: 125px;">
+            <option value="kg" {% if d.unidad_peso != "t" %}selected{% endif %}>Kilogramos (kg)</option>
+            <option value="t" {% if d.unidad_peso == "t" %}selected{% endif %}>Toneladas (t)</option>
+          </select>
+        </div>
+        {% if err.peso %}<div class="error">{{ err.peso }}</div>{% endif %}
+      </div>
+
+      <div id="bt" class="hide">
+        <label for="id_tipo">Tipo de contenedor</label>
+        <select id="id_tipo" name="tipo">
+          <option value="20" {% if d.tipo == "20" %}selected{% endif %}>20' (23 t)</option>
+          <option value="40" {% if d.tipo == "40" %}selected{% endif %}>40' (25 t)</option>
+        </select>
+      </div>
+
+      <div id="bc" class="hide">
+        <label for="id_cantidad">Cantidad</label>
+        <input id="id_cantidad" name="cantidad" inputmode="numeric" value="{{ d.cantidad|default:'' }}" placeholder="2">
+        {% if err.cantidad %}<div class="error">{{ err.cantidad }}</div>{% endif %}
+      </div>
+
+      <div>
+        <label for="id_tc">Tipo de cambio (CLP por US$)</label>
+        <input id="id_tc" name="tc" inputmode="decimal" value="{{ d.tc|default:'' }}" required>
+        <div class="help">
+          {% if fuente_tc == "api" %}
+            Dólar observado de mindicador.cl (editable).
+          {% elif fuente_tc == "respaldo" %}
+            <b>Valor de respaldo</b>: el servicio no respondió. Puede modificarlo.
+          {% elif not fuente_tc and not request.GET %}
+            No se pudo obtener el dólar: ingréselo a mano.
+          {% else %}
+            Editable.
+          {% endif %}
+        </div>
+        {% if err.tc %}<div class="error">{{ err.tc }}</div>{% endif %}
+      </div>
+
+      <div>
+        <label for="id_valor_merc">Valor de la mercancía (US$, opcional)</label>
+        <input id="id_valor_merc" name="valor_merc" inputmode="decimal" value="{{ d.valor_merc|default:'' }}" placeholder="2000000">
+        <div class="help">Con este dato se estiman arancel e IVA sobre el valor CIF.</div>
+        {% if err.valor_merc %}<div class="error">{{ err.valor_merc }}</div>{% endif %}
+      </div>
+
+      <div>
+        <label for="id_tlc">Origen de la mercancía</label>
+        <select id="id_tlc" name="tlc">
+          <option value="1" {% if d.tlc == "1" or not d.tlc %}selected{% endif %}>País con TLC y certificado (arancel 0%)</option>
+          <option value="0" {% if d.tlc == "0" %}selected{% endif %}>Sin TLC (arancel 6%)</option>
+        </select>
+      </div>
+    </div>
+
+    <p><button type="submit">Calcular</button></p>
+  </form>
+
+  {% if res %}
+    <div class="solo-print" style="display: none;">
+      <div style="border-bottom: 2px solid #111827; padding-bottom: 8px; margin-bottom: 14px;">
+        <div style="font-size: 18pt; font-weight: 700;">Cotización de Flete Marítimo — CINTAC</div>
+        <div style="font-size: 9.5pt; color: #4b5563;">
+          Planilla: {{ carga.archivo }} ({{ carga.fecha|date:"Y-m-d" }}) ·
+          Tipo de cambio: ${{ res.tc }} CLP/US$ ·
+          {% if res.tlc %}Con TLC (Arancel 0%){% else %}Sin TLC (Arancel 6%){% endif %}
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 style="margin-top: 0;">{{ request.GET.origen }} → {{ request.GET.destino }} · {{ res.resumen }}</h2>
+      <p class="nota">
+        Tarifa de la planilla:
+        20' US$ {{ res.tarifa.t20min|clp }}–{{ res.tarifa.t20max|clp }} ·
+        40' US$ {{ res.tarifa.t40min|clp }}–{{ res.tarifa.t40max|clp }} ·
+        tránsito {{ res.tarifa.tmin }}–{{ res.tarifa.tmax }} días ·
+        {{ res.tarifa.tipo }}
+        {% if res.tarifa.manual %}
+          <span class="tag w">fila corregida manualmente al cargar</span>
+        {% endif %}
+        {% if "estim" in res.tarifa.fuente|lower %}
+          <span class="tag w">estimación referencial</span>
+        {% endif %}
+      </p>
+    </div>
+
+    {% for e in res.esc %}
+      {% with es_mejor=forloop.first|yesno:"1," múltiples=res.esc|length %}
+        <div class="card {% if forloop.first and múltiples > 1 %}best{% endif %}">
+          <div class="row">
+            <b>{{ e.c20 }} × 20' + {{ e.c40 }} × 40'</b>
+            <span class="nota">capacidad {{ e.capacidad|kg }}</span>
+            {% if forloop.first and múltiples > 1 %}
+              <span class="tag v">más económico</span>
+            {% endif %}
+          </div>
+
+          <div class="big">US$ {{ e.min|clp }} – {{ e.max|clp }}</div>
+          <div>
+            ≈ $ {{ e.clp_min|clp }} – {{ e.clp_max|clp }} CLP
+            <span class="nota">(dólar {{ res.tc }})</span>
+          </div>
+
+          {% if e.imp_min %}
+            <table style="margin-top: 10px;">
+              <thead>
+                <tr>
+                  <th></th>
+                  <th class="n">Mínimo</th>
+                  <th class="n">Máximo</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Valor CIF (mercancía + flete)</td>
+                  <td class="n">{{ e.imp_min.cif|usd }}</td>
+                  <td class="n">{{ e.imp_max.cif|usd }}</td>
+                </tr>
+                <tr>
+                  <td>Arancel {% if res.tlc %}0% (TLC){% else %}6%{% endif %}</td>
+                  <td class="n">{{ e.imp_min.arancel|usd }}</td>
+                  <td class="n">{{ e.imp_max.arancel|usd }}</td>
+                </tr>
+                <tr>
+                  <td>IVA 19% (sobre CIF + arancel)</td>
+                  <td class="n">{{ e.imp_min.iva|usd }}</td>
+                  <td class="n">{{ e.imp_max.iva|usd }}</td>
+                </tr>
+                <tr>
+                  <td><b>Total estimado</b></td>
+                  <td class="n"><b>{{ e.imp_min.total|usd }}</b></td>
+                  <td class="n"><b>{{ e.imp_max.total|usd }}</b></td>
+                </tr>
+              </tbody>
+            </table>
+          {% endif %}
+        </div>
+      {% endwith %}
+    {% endfor %}
+
+    <p class="nota">
+      No incluye recargos adicionales de la naviera.
+      {% if not res.valor %}
+        Arancel e IVA se calculan sobre el valor CIF de la mercancía; ingrese su valor para estimarlos.
+      {% endif %}
+    </p>
+
+    <form method="post" action="{% url 'guardar' %}" class="row noprint">
+      {% csrf_token %}
+      {% for k, v in request.GET.items %}
+        <input type="hidden" name="{{ k }}" value="{{ v }}">
+      {% endfor %}
+      <button type="submit">Guardar en el historial</button>
+      <button type="button" class="sec btn" onclick="print()">Imprimir / PDF</button>
+    </form>
+  {% endif %}
+
+  <script>
+    const modoSelect = document.getElementById("modo");
+    const boxPeso = document.getElementById("bp");
+    const boxTipo = document.getElementById("bt");
+    const boxCant = document.getElementById("bc");
+
+    function actualizarModo() {
+      const esPeso = modoSelect.value === "peso";
+      boxPeso.classList.toggle("hide", !esPeso);
+      boxTipo.classList.toggle("hide", esPeso);
+      boxCant.classList.toggle("hide", esPeso);
+    }
+
+    modoSelect.addEventListener("change", actualizarModo);
+    actualizarModo();
+  </script>
+{% endblock %}
