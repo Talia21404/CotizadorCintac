@@ -3,8 +3,10 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
+
 def generate_invite_code():
     return secrets.token_hex(4).upper()
+
 
 class Carga(models.Model):
     archivo = models.CharField(max_length=200)
@@ -18,14 +20,14 @@ class Carga(models.Model):
     vigente = models.BooleanField(default=False)
 
     class Meta:
-        ordering = ['-id']
+        ordering = ["-id"]
 
     def __str__(self):
         return f"{self.archivo} ({'Vigente' if self.vigente else 'Histórica'})"
 
 
 class Tarifa(models.Model):
-    carga = models.ForeignKey(Carga, on_delete=models.CASCADE, related_name='tarifas')
+    carga = models.ForeignKey(Carga, on_delete=models.CASCADE, related_name="tarifas")
     origen = models.CharField(max_length=120)
     pais = models.CharField(max_length=120)
     destino = models.CharField(max_length=120)
@@ -36,12 +38,12 @@ class Tarifa(models.Model):
     t40max = models.DecimalField(max_digits=12, decimal_places=2)
     tmin = models.PositiveIntegerField()
     tmax = models.PositiveIntegerField()
-    fuente = models.CharField(max_length=200, blank=True, default='')
+    fuente = models.CharField(max_length=200, blank=True, default="")
     manual = models.BooleanField(default=False)
 
     class Meta:
-        unique_together = ('carga', 'origen', 'destino')
-        ordering = ['origen', 'destino']
+        unique_together = ("carga", "origen", "destino")
+        ordering = ["origen", "destino"]
 
 
 class Cotizacion(models.Model):
@@ -64,7 +66,8 @@ class Cotizacion(models.Model):
     detalle = models.JSONField(default=dict)
 
     class Meta:
-        ordering = ['-numero']
+        ordering = ["-numero"]
+
 
 class InvitationCode(models.Model):
     email = models.EmailField(db_index=True)

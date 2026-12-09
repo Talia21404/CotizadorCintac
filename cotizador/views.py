@@ -13,6 +13,25 @@ def is_admin(user):
     return user.is_authenticated and user.is_staff
 
 
+def login_view(request):
+    if request.user.is_authenticated:
+        return redirect("generar_codigo" if request.user.is_staff else "activar_cuenta")
+
+    if request.method == "POST":
+        identificador = request.POST.get("username", "").strip().lower()
+        password = request.POST.get("password", "")
+
+        user = authenticate(request, username=identificador, password=password)
+        if user is not None:
+            login(request, user)
+            messages.success(request, "¡Sesión iniciada correctamente!")
+            return redirect("generar_codigo" if user.is_staff else "activar_cuenta")
+        else:
+            messages.error(request, "Correo o contraseña incorrectos.")
+
+    return render(request, "cotizador/login.html")
+
+
 @login_required
 @user_passes_test(is_admin)
 def generar_codigo_view(request):
@@ -81,6 +100,6 @@ def activar_cuenta_view(request):
         if authenticated_user is not None:
             login(request, authenticated_user)
             messages.success(request, "¡Cuenta creada e iniciaste sesión correctamente!")
-            return redirect("login")  # cámbialo a tu vista principal cuando la tengas
+            return redirect("login")
 
     return render(request, "cotizador/activar_cuenta.html")
