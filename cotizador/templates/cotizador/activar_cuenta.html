@@ -1,32 +1,39 @@
 {% extends "cotizador/base.html" %}
 
-{% block content %}
-<h2>Crear cuenta e iniciar sesión</h2>
+{% block titulo %}Activar cuenta{% endblock %}
 
-{% if messages %}
-  {% for message in messages %}
-    <p><strong>{{ message }}</strong></p>
-  {% endfor %}
-{% endif %}
+{% block cuerpo %}
+<div class="card" style="max-width: 460px; margin: 36px auto;">
+  <h1>Crear / activar cuenta</h1>
+  <p class="sub">Usa el correo y el código entregados por el administrador para configurar tu acceso.</p>
 
-<form method="post">
-  {% csrf_token %}
-  <div>
-    <label for="email">Correo asignado:</label>
-    <input type="email" id="email" name="email" value="{{ email|default:'' }}" required>
-  </div>
-  <div>
-    <label for="code">Código de invitación:</label>
-    <input type="text" id="code" name="code" value="{{ code|default:'' }}" required>
-  </div>
-  <div>
-    <label for="password">Crea tu contraseña:</label>
-    <input type="password" id="password" name="password" required>
-  </div>
-  <div>
-    <label for="password2">Repite tu contraseña:</label>
-    <input type="password" id="password2" name="password2" required>
-  </div>
-  <button type="submit">Activar cuenta e iniciar sesión</button>
-</form>
+  <form method="post">
+    {% csrf_token %}
+    <div style="margin-bottom: 14px;">
+      <label for="email">Correo asignado</label>
+      <input type="email" id="email" name="email" value="{{ email|default:'' }}" required>
+    </div>
+
+    <div style="margin-bottom: 14px;">
+      <label for="code">Código de invitación</label>
+      <input type="text" id="code" name="code" value="{{ code|default:'' }}" required>
+    </div>
+
+    <div style="margin-bottom: 14px;">
+      <label for="password">Crea tu contraseña</label>
+      <input type="password" id="password" name="password" required>
+    </div>
+
+    <div style="margin-bottom: 18px;">
+      <label for="password2">Repite tu contraseña</label>
+      <input type="password" id="password2" name="password2" required>
+    </div>
+
+    <button type="submit" style="width: 100%;">Activar cuenta e iniciar sesión</button>
+  </form>
+
+  <p class="nota" style="margin-top: 16px;">
+    ¿Ya tienes cuenta? <a href="{% url 'login' %}">Iniciar sesión</a>
+  </p>
+</div>
 {% endblock %}
