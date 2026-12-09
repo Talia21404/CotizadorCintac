@@ -1,0 +1,47 @@
+{% extends "cotizador/base.html" %}
+
+{% block content %}
+<h2>Generar código de acceso para usuario</h2>
+
+{% if messages %}
+  {% for message in messages %}
+    <p><strong>{{ message }}</strong></p>
+  {% endfor %}
+{% endif %}
+
+<form method="post">
+  {% csrf_token %}
+  <label for="email">Correo del usuario:</label>
+  <input type="email" id="email" name="email" required placeholder="usuario@empresa.cl">
+  <button type="submit">Generar código</button>
+</form>
+
+{% if codigo_creado %}
+  <div style="margin-top: 16px; padding: 12px; border: 1px solid #ccc;">
+    <p><strong>Correo:</strong> {{ codigo_creado.email }}</p>
+    <p><strong>Código generado:</strong> <code>{{ codigo_creado.code }}</code></p>
+  </div>
+{% endif %}
+
+<h3>Últimos códigos generados</h3>
+<table>
+  <thead>
+    <tr>
+      <th>Correo</th>
+      <th>Código</th>
+      <th>Estado</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for item in codigos %}
+      <tr>
+        <td>{{ item.email }}</td>
+        <td><code>{{ item.code }}</code></td>
+        <td>{% if item.used %}Usado{% else %}Disponible{% endif %}</td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="3">Sin códigos aún.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

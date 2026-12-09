@@ -1,6 +1,10 @@
+import secrets
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
+def generate_invite_code():
+    return secrets.token_hex(4).upper()
 
 class Carga(models.Model):
     archivo = models.CharField(max_length=200)
@@ -61,3 +65,22 @@ class Cotizacion(models.Model):
 
     class Meta:
         ordering = ['-numero']
+
+class InvitationCode(models.Model):
+    email = models.EmailField(db_index=True)
+    code = models.CharField(max_length=16, unique=True, default=generate_invite_code)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    used = models.BooleanField(default=False)
+    used_at = models.DateTimeField(null=True, blank=True)
+
+    def is_valid(self):
+        if self.used:
+            return False
+        if self.expires_at and timezone.now() > self.expires_at:
+            return False
+        return True
+
+    def __str__(self):
+        estado = "Usado" if self.used else "Disponible"
+        return f"{self.email} - {self.code} ({estado})"

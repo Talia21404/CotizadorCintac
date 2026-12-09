@@ -1,0 +1,32 @@
+{% extends "cotizador/base.html" %}
+
+{% block content %}
+<h2>Crear cuenta e iniciar sesión</h2>
+
+{% if messages %}
+  {% for message in messages %}
+    <p><strong>{{ message }}</strong></p>
+  {% endfor %}
+{% endif %}
+
+<form method="post">
+  {% csrf_token %}
+  <div>
+    <label for="email">Correo asignado:</label>
+    <input type="email" id="email" name="email" value="{{ email|default:'' }}" required>
+  </div>
+  <div>
+    <label for="code">Código de invitación:</label>
+    <input type="text" id="code" name="code" value="{{ code|default:'' }}" required>
+  </div>
+  <div>
+    <label for="password">Crea tu contraseña:</label>
+    <input type="password" id="password" name="password" required>
+  </div>
+  <div>
+    <label for="password2">Repite tu contraseña:</label>
+    <input type="password" id="password2" name="password2" required>
+  </div>
+  <button type="submit">Activar cuenta e iniciar sesión</button>
+</form>
+{% endblock %}
