@@ -8,12 +8,13 @@
 
   <div class="card">
     <h2 style="margin-top: 0;">Cargar planilla</h2>
-    <form method="post" action="{% url 'subir' %}" enctype="multipart/form-data" id="fsubir">
+    <form method="post" action="{% url 'subir' %}" enctype="multipart/form-data" id="fsubir" data-tiene-cargas="{% if cargas %}1{% else %}0{% endif %}">
       {% csrf_token %}
       <div class="row">
         <input type="file" name="archivo" accept=".xlsx" required style="max-width: 420px;">
         <button type="submit">Subir y validar</button>
         <a class="btn sec" href="{% url 'descargar_plantilla' %}">Descargar planilla de ejemplo</a>
+        <a class="btn sec" href="{% url 'exportar_tarifas' %}">Exportar tarifas vigentes (.xlsx)</a>
       </div>
       <p class="nota">
         Solo .xlsx de hasta {{ maxmb }} MB. Se lee la hoja cuyo nombre contenga «Tarifas». La planilla original nunca se modifica.
@@ -74,11 +75,6 @@
         e.preventDefault();
       }
     });
-    
   }
 </script>
-<form method="post" action="{% url 'subir' %}" enctype="multipart/form-data" id="fsubir" data-tiene-cargas="{% if cargas %}1{% else %}0{% endif %}">
-  {% csrf_token %}
-  ...
-</form>
 {% endblock %}

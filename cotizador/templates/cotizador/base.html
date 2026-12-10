@@ -348,13 +348,14 @@
         <div class="logo">CIN<b>TAC</b></div>
 
         {% if request.user.is_authenticated %}
-          <nav>
-            <a href="{% url 'cotizar' %}" class="{% if url_name == 'cotizar' %}on{% endif %}">Cotizar</a>
-            <a href="{% url 'historial' %}" class="{% if url_name == 'historial' %}on{% endif %}">Historial</a>
-            {% if request.user.is_staff %}
-              <a href="{% url 'planillas' %}" class="{% if url_name == 'planillas' or url_name == 'revisar' %}on{% endif %}">Planillas</a>
-            {% endif %}
-          </nav>
+        <nav>
+          <a href="{% url 'cotizar' %}" class="{% if url_name == 'cotizar' %}on{% endif %}">Cotizar</a>
+          <a href="{% url 'historial' %}" class="{% if url_name == 'historial' %}on{% endif %}">Historial</a>
+          {% if request.user.is_staff %}
+            <a href="{% url 'planillas' %}" class="{% if url_name == 'planillas' or url_name == 'revisar_planilla' %}on{% endif %}">Planillas</a>
+            <a href="{% url 'generar_codigo' %}" class="{% if url_name == 'generar_codigo' %}on{% endif %}">Generar código</a>
+          {% endif %}
+        </nav>
 
           <div class="quien">
             <span>{{ request.user.username }}{% if request.user.is_staff %} · administrador{% endif %}</span>

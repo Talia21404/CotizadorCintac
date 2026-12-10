@@ -4,14 +4,19 @@
 {% block titulo %}Historial{% endblock %}
 
 {% block cuerpo %}
-  <h1>Historial de cotizaciones</h1>
-  <p class="sub">
-    {% if request.user.is_staff %}
-      Todas las cotizaciones.
-    {% else %}
-      Sus cotizaciones.
-    {% endif %}
-  </p>
+  <div class="row" style="justify-content: space-between; align-items: center; margin-bottom: 12px;">
+    <div>
+      <h1 style="margin: 0;">Historial de cotizaciones</h1>
+      <p class="sub" style="margin: 0;">
+        {% if request.user.is_staff %}
+          Todas las cotizaciones.
+        {% else %}
+          Sus cotizaciones.
+        {% endif %}
+      </p>
+    </div>
+    <a class="btn sec" href="{% url 'exportar_historial' %}">Exportar historial (.xlsx)</a>
+  </div>
 
   <div class="card">
     <table>
