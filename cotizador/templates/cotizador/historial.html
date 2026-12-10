@@ -15,41 +15,113 @@
         {% endif %}
       </p>
     </div>
-    <a class="btn sec" href="{% url 'exportar_historial' %}">Exportar historial (.xlsx)</a>
   </div>
 
-  <div class="card">
+  <form method="get" action="{% url 'exportar_historial' %}" id="form-exportar">
+  <div class="card exportar">
+    <div class="exportar-fila">
+      <div>
+        <label for="formato">Formato del archivo</label>
+        <select id="formato" name="formato">
+          <option value="xlsx">Excel (.xlsx)</option>
+          <option value="csv">CSV (.csv)</option>
+          <option value="pdf">PDF (.pdf)</option>
+        </select>
+      </div>
+      <div class="nota" id="contador">0 cotizaciones seleccionadas</div>
+      <button type="submit" id="btn-exportar" disabled>Exportar seleccionadas</button>
+    </div>
+  </div>
+
+  <div class="card" style="overflow-x: auto;">
     <table>
       <thead>
         <tr>
+          <th style="width: 34px;">
+            <input type="checkbox" id="marcar-todas" title="Marcar todas" aria-label="Marcar todas">
+          </th>
           <th>N°</th>
           <th>Fecha</th>
           <th>Ruta</th>
           <th>Carga</th>
+          <th>Embarcador</th>
           <th class="n">US$ mín</th>
           <th class="n">US$ máx</th>
           <th class="n">Dólar</th>
           <th>Usuario</th>
+          <th>Informe</th>
         </tr>
       </thead>
       <tbody>
         {% for f in filas %}
           <tr>
+            <td><input type="checkbox" name="ids" value="{{ f.pk }}" class="sel" aria-label="Seleccionar cotización {{ f.numero }}"></td>
             <td>{{ f.numero }}</td>
             <td>{{ f.fecha|date:"Y-m-d H:i" }}</td>
             <td>{{ f.origen }} → {{ f.destino }}</td>
             <td>{{ f.resumen }}</td>
+            <td>{{ f.detalle.embarcador|default:"—" }}</td>
             <td class="n">{{ f.total_min|clp }}</td>
             <td class="n">{{ f.total_max|clp }}</td>
             <td class="n">{{ f.tc|floatformat:2 }}</td>
             <td>{{ f.usuario.username|default:"—" }}</td>
+            <td><a href="{% url 'informe_guardada' f.numero %}">PDF</a></td>
           </tr>
         {% empty %}
           <tr>
-            <td colspan="8">Todavía no hay cotizaciones guardadas.</td>
+            <td colspan="11">Todavía no hay cotizaciones guardadas.</td>
           </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
-{% endblock %}
+  </form>
+
+  <style>
+    .exportar-fila {
+      display: flex;
+      align-items: flex-end;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .exportar-fila > div:first-child {
+      min-width: 180px;
+    }
+    .exportar-fila .nota {
+      flex: 1;
+      padding-bottom: 10px;
+    }
+    #btn-exportar:disabled {
+      opacity: .5;
+      cursor: not-allowed;
+    }
+    input[type="checkbox"] {
+      width: 17px;
+      height: 17px;
+      accent-color: var(--naranja);
+    }
+  </style>
+
+  <script>
+    const todas = document.getElementById("marcar-todas");
+    const casillas = Array.from(document.querySelectorAll("input.sel"));
+    const boton = document.getElementById("btn-exportar");
+    const contador = document.getElementById("contador");
+
+    function actualizar() {
+      const n = casillas.filter(c => c.checked).length;
+      boton.disabled = n === 0;
+      contador.textContent = n === 1 ? "1 cotización seleccionada" : n + " cotizaciones seleccionadas";
+      todas.checked = n > 0 && n === casillas.length;
+      todas.indeterminate = n > 0 && n < casillas.length;
+    }
+
+    todas.addEventListener("change", () => {
+      casillas.forEach(c => { c.checked = todas.checked; });
+      actualizar();
+    });
+    casillas.forEach(c => c.addEventListener("change", actualizar));
+    if (!casillas.length) todas.disabled = true;
+    actualizar();
+  </script>
+{% endblock %}

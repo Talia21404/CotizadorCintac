@@ -10,7 +10,10 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
+import os
 from pathlib import Path
+
+import dj_database_url
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -45,7 +48,7 @@ TIME_ZONE = 'America/Santiago'
 
 # Autenticación y expiración de sesión (30 min como tenías en Flask)
 LOGIN_URL = 'login'
-LOGIN_REDIRECT_URL = 'cotizar'
+LOGIN_REDIRECT_URL = 'inicio'
 LOGOUT_REDIRECT_URL = 'login'
 SESSION_COOKIE_AGE = 1800
 SESSION_SAVE_EVERY_REQUEST = True
@@ -86,11 +89,15 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
+# Si existe la variable de entorno DATABASE_URL (PostgreSQL en el hosting),
+# se usa esa base de datos persistente. Si no, se usa SQLite en local.
+# OJO: en hostings como Render/Railway/Vercel el disco se borra en cada
+# despliegue o reinicio, por eso SQLite pierde los usuarios creados.
 DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
-    }
+    'default': dj_database_url.config(
+        default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}",
+        conn_max_age=600,
+    )
 }
 
 

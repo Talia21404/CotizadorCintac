@@ -1,0 +1,7 @@
+venv/
+__pycache__/
+*.pyc
+staticfiles/
+db.sqlite3
+cotizador.db
+.env

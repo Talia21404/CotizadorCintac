@@ -39,11 +39,13 @@ class Tarifa(models.Model):
     tmin = models.PositiveIntegerField()
     tmax = models.PositiveIntegerField()
     fuente = models.CharField(max_length=200, blank=True, default="")
+    # Embarcador (forwarder) que ofrece la tarifa: una ruta puede tener varias ofertas
+    embarcador = models.CharField(max_length=120, blank=True, default="")
     manual = models.BooleanField(default=False)
 
     class Meta:
-        unique_together = ("carga", "origen", "destino")
-        ordering = ["origen", "destino"]
+        unique_together = ("carga", "origen", "destino", "embarcador")
+        ordering = ["origen", "destino", "embarcador"]
 
 
 class Cotizacion(models.Model):
@@ -69,6 +71,23 @@ class Cotizacion(models.Model):
         ordering = ["-numero"]
 
 
+ROLES = [
+    ("jefatura", "Jefatura"),
+    ("analista", "Analista"),
+    ("consulta", "Solo consulta"),
+]
+# Jefatura y Analistas tienen acceso total de modificación (reunión 2, P10)
+ROLES_ADMIN = ("jefatura", "analista")
+
+
+class Perfil(models.Model):
+    usuario = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="perfil")
+    rol = models.CharField(max_length=20, choices=ROLES, default="consulta")
+
+    def __str__(self):
+        return f"{self.usuario} ({self.get_rol_display()})"
+
+
 class InvitationCode(models.Model):
     email = models.EmailField(db_index=True)
     code = models.CharField(max_length=16, unique=True, default=generate_invite_code)
@@ -76,6 +95,25 @@ class InvitationCode(models.Model):
     expires_at = models.DateTimeField(null=True, blank=True)
     used = models.BooleanField(default=False)
     used_at = models.DateTimeField(null=True, blank=True)
+    rol = models.CharField(max_length=20, choices=ROLES, default="analista")
+    # Registro: qué administrador generó el código y qué usuario se creó con él
+    creado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="codigos_generados",
+    )
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="codigo_invitacion",
+    )
+
+    class Meta:
+        ordering = ["-created_at"]
 
     def is_valid(self):
         if self.used:
@@ -86,4 +124,4 @@ class InvitationCode(models.Model):
 
     def __str__(self):
         estado = "Usado" if self.used else "Disponible"
-        return f"{self.email} - {self.code} ({estado})"
+        return f"{self.email} - {self.code} ({estado})"

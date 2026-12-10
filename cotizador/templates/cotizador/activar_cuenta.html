@@ -5,7 +5,7 @@
 {% block cuerpo %}
 <div class="card" style="max-width: 460px; margin: 36px auto;">
   <h1>Crear / activar cuenta</h1>
-  <p class="sub">Usa el correo y el código entregados por el administrador para configurar tu acceso.</p>
+  <p class="sub">Usa el correo y el código entregados por CINTAC para configurar tu acceso.</p>
 
   <form method="post">
     {% csrf_token %}
@@ -36,4 +36,4 @@
     ¿Ya tienes cuenta? <a href="{% url 'login' %}">Iniciar sesión</a>
   </p>
 </div>
-{% endblock %}
+{% endblock %}

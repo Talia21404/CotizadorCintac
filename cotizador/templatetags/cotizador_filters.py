@@ -12,4 +12,4 @@ def clp_filter(value):
 
 register.filter("clp", clp_filter)
 register.filter("usd", lambda x: "US$ " + clp(x))
-register.filter("kg", lambda x: clp(x) + " kg")
+register.filter("kg", lambda x: clp(x) + " kg")

@@ -22,9 +22,32 @@
     <button type="submit" style="width: 100%;">Iniciar sesión</button>
   </form>
 
+  <div class="separador"><span>o</span></div>
+
+  <a class="btn sec" href="{% url 'cotizar' %}" style="display: block; width: 100%; text-align: center;">
+    Cotizar sin iniciar sesión
+  </a>
+
+  <style>
+    .separador {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 16px 0;
+      color: #8a939c;
+      font-size: 13px;
+    }
+    .separador::before,
+    .separador::after {
+      content: "";
+      flex: 1;
+      border-top: 1px solid var(--borde);
+    }
+  </style>
+
   <p class="nota" style="margin-top: 16px;">
     ¿Te entregaron un código de acceso?
     <a href="{% url 'activar_cuenta' %}">Crear / activar cuenta</a>
   </p>
 </div>
-{% endblock %}
+{% endblock %}

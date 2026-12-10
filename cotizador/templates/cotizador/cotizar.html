@@ -7,8 +7,13 @@
   <h1 class="noprint">Cotizar flete marítimo</h1>
   <p class="sub noprint">
     Planilla vigente: <b>{{ carga.archivo }}</b> ({{ carga.fecha|date:"Y-m-d" }}).
-    Valores en US$ por contenedor; el cálculo es un rango referencial.
+    Se comparan todas las ofertas de embarcadores para la ruta; el cálculo es un rango referencial
+    con un máximo de {{ cap_40 }} t por contenedor.
   </p>
+
+  {% if aviso_tc %}
+    <div class="msg info">{{ aviso_tc }}</div>
+  {% endif %}
 
   {% if err.general or err.ruta %}
     <div class="msg error">{{ err.general|default:err.ruta }}</div>
@@ -64,8 +69,8 @@
       <div id="bt" class="hide">
         <label for="id_tipo">Tipo de contenedor</label>
         <select id="id_tipo" name="tipo">
-          <option value="20" {% if d.tipo == "20" %}selected{% endif %}>20' (23 t)</option>
-          <option value="40" {% if d.tipo == "40" %}selected{% endif %}>40' (25 t)</option>
+          <option value="20" {% if d.tipo == "20" %}selected{% endif %}>20' ({{ cap_20 }} t)</option>
+          <option value="40" {% if d.tipo == "40" %}selected{% endif %}>40' ({{ cap_40 }} t)</option>
         </select>
       </div>
 
@@ -78,16 +83,18 @@
       <div>
         <label for="id_tc">Tipo de cambio (CLP por US$)</label>
         <input id="id_tc" name="tc" inputmode="decimal" value="{{ d.tc|default:'' }}" required>
+        {% if dolar_hoy and request.GET %}
+          <button type="button" class="link-dolar" onclick="document.getElementById('id_tc').value='{{ dolar_hoy|stringformat:"s" }}'.replace('.', ',')">Usar dólar de hoy</button>
+        {% endif %}
         <div class="help">
           {% if fuente_tc == "api" %}
-            Dólar observado de mindicador.cl (editable).
+            Dólar del {{ fecha_tc|date:"d-m-Y" }}: <b>{{ dolar_hoy }}</b> · fuente: {{ nombre_tc }}. Editable.
           {% elif fuente_tc == "respaldo" %}
-            <b>Valor de respaldo</b>: el servicio no respondió. Puede modificarlo.
-          {% elif not fuente_tc and not request.GET %}
-            No se pudo obtener el dólar: ingréselo a mano.
+            <b>Último valor conocido</b> ({{ fecha_tc|date:"d-m-Y" }}, {{ nombre_tc }}): las fuentes no respondieron. Puede modificarlo.
           {% else %}
-            Editable.
+            No se pudo obtener el dólar del día: ingréselo a mano.
           {% endif %}
+          Rango válido: {{ tc_min|floatformat:0 }} a {{ tc_max|floatformat:0 }} CLP por US$.
         </div>
         {% if err.tc %}<div class="error">{{ err.tc }}</div>{% endif %}
       </div>
@@ -97,6 +104,20 @@
         <input id="id_valor_merc" name="valor_merc" inputmode="decimal" value="{{ d.valor_merc|default:'' }}" placeholder="2000000">
         <div class="help">Con este dato se estiman arancel e IVA sobre el valor CIF.</div>
         {% if err.valor_merc %}<div class="error">{{ err.valor_merc }}</div>{% endif %}
+      </div>
+
+      <div>
+        <label for="id_margen">Margen de contingencia en días de viaje (%)</label>
+        <input id="id_margen" name="margen" inputmode="numeric" value="{{ d.margen|default:'0' }}" placeholder="10">
+        <div class="help">Se suma al tiempo de tránsito por imprevistos (0 a {{ max_margen }}%).</div>
+        {% if err.margen %}<div class="error">{{ err.margen }}</div>{% endif %}
+      </div>
+
+      <div>
+        <label for="id_costo_local">Costos locales (US$, opcional)</label>
+        <input id="id_costo_local" name="costo_local" inputmode="decimal" value="{{ d.costo_local|default:'' }}" placeholder="850">
+        <div class="help">Gastos en Chile después del arribo; se suman al flete.</div>
+        {% if err.costo_local %}<div class="error">{{ err.costo_local }}</div>{% endif %}
       </div>
 
       <div>
@@ -117,6 +138,7 @@
         <div style="font-size: 18pt; font-weight: 700;">Cotización de Flete Marítimo — CINTAC</div>
         <div style="font-size: 9.5pt; color: #4b5563;">
           Planilla: {{ carga.archivo }} ({{ carga.fecha|date:"Y-m-d" }}) ·
+          Embarcador: {{ res.embarcador }} ·
           Tipo de cambio: ${{ res.tc }} CLP/US$ ·
           {% if res.tlc %}Con TLC (Arancel 0%){% else %}Sin TLC (Arancel 6%){% endif %}
         </div>
@@ -124,12 +146,64 @@
     </div>
 
     <div class="card">
-      <h2 style="margin-top: 0;">{{ request.GET.origen }} → {{ request.GET.destino }} · {{ res.resumen }}</h2>
+      <h2 style="margin-top: 0;">
+        {{ res.origen }} → {{ res.destino }} · {{ res.resumen }}
+      </h2>
+      <p class="nota" style="margin-top: -4px;">
+        {{ res.ofertas|length }} oferta{{ res.ofertas|length|pluralize }} de embarcadores para esta ruta.
+        {% if res.margen %}Tránsito con margen de contingencia de {{ res.margen }}%.{% endif %}
+        Haz clic en una fila para ver su detalle.
+      </p>
+      <div style="overflow-x: auto;">
+        <table class="ofertas">
+          <thead>
+            <tr>
+              <th>Embarcador</th>
+              <th>Ruta</th>
+              <th>Contenedores</th>
+              <th class="n">Flete US$</th>
+              <th class="n">Tránsito</th>
+              <th>Llegada estimada</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for o in res.ofertas %}
+              <tr class="{% if o.tarifa.pk == res.tarifa.pk %}sel{% endif %}" onclick="location.href='{{ o.url|escapejs }}'">
+                <td>
+                  <a href="{{ o.url }}"><b>{{ o.embarcador }}</b></a>
+                </td>
+                <td>{{ o.tarifa.tipo }}</td>
+                <td>{{ o.mejor.c20 }}×20' + {{ o.mejor.c40 }}×40'</td>
+                <td class="n">
+                  {{ o.mejor.min|clp }} – {{ o.mejor.max|clp }}
+                  {% if o.dif_mid %}<br><small class="nota">+{{ o.dif_mid|clp }} vs. más económico</small>{% endif %}
+                </td>
+                <td class="n">
+                  {{ o.transito.min }}–{{ o.transito.max }} días
+                  {% if res.margen %}<br><small class="nota">base {{ o.tarifa.tmin }}–{{ o.tarifa.tmax }}</small>{% endif %}
+                </td>
+                <td>{{ o.transito.eta_min|date:"d-m-Y" }} – {{ o.transito.eta_max|date:"d-m-Y" }}</td>
+                <td>
+                  {% if res.ofertas|length > 1 %}
+                    {% if o.es_barata %}<span class="tag v">más económico</span>{% endif %}
+                    {% if o.es_rapida %}<span class="tag v">más rápido</span>{% endif %}
+                  {% endif %}
+                  {% if o.tarifa.pk == res.tarifa.pk %}<span class="tag w">viendo</span>{% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 style="margin-top: 0;">Detalle: {{ res.embarcador }}</h2>
       <p class="nota">
         Tarifa de la planilla:
         20' US$ {{ res.tarifa.t20min|clp }}–{{ res.tarifa.t20max|clp }} ·
         40' US$ {{ res.tarifa.t40min|clp }}–{{ res.tarifa.t40max|clp }} ·
-        tránsito {{ res.tarifa.tmin }}–{{ res.tarifa.tmax }} días ·
         {{ res.tarifa.tipo }}
         {% if res.tarifa.manual %}
           <span class="tag w">fila corregida manualmente al cargar</span>
@@ -138,20 +212,41 @@
           <span class="tag w">estimación referencial</span>
         {% endif %}
       </p>
+      <p style="margin-bottom: 0;">
+        <b>Tránsito:</b> {{ res.transito.min }}–{{ res.transito.max }} días
+        {% if res.margen %}
+          <span class="nota">({{ res.tarifa.tmin }}–{{ res.tarifa.tmax }} días + {{ res.margen }}% de contingencia)</span>
+        {% endif %}
+        · <b>Llegada estimada</b> si zarpa hoy: {{ res.transito.eta_min|date:"d-m-Y" }} a {{ res.transito.eta_max|date:"d-m-Y" }}
+      </p>
     </div>
 
     {% for e in res.esc %}
+      {% if forloop.counter == 2 %}
+        <details class="otras noprint">
+          <summary>Ver otras combinaciones de contenedores ({{ res.esc|length|add:"-1" }})</summary>
+          <p class="nota">
+            Mismo embarcador y misma tarifa, repartiendo la carga en otros tamaños de contenedor.
+            Todas cuestan más que la recomendada; se muestran solo como referencia.
+          </p>
+      {% endif %}
       {% with es_mejor=forloop.first|yesno:"1," múltiples=res.esc|length %}
         <div class="card {% if forloop.first and múltiples > 1 %}best{% endif %}">
           <div class="row">
             <b>{{ e.c20 }} × 20' + {{ e.c40 }} × 40'</b>
             <span class="nota">capacidad {{ e.capacidad|kg }}</span>
             {% if forloop.first and múltiples > 1 %}
-              <span class="tag v">más económico</span>
+              <span class="tag v">combinación recomendada</span>
             {% endif %}
           </div>
 
           <div class="big">US$ {{ e.min|clp }} – {{ e.max|clp }}</div>
+          {% if res.costo_local %}
+            <div>
+              + costos locales US$ {{ res.costo_local|clp }} =
+              <b>US$ {{ e.min_total|clp }} – {{ e.max_total|clp }}</b>
+            </div>
+          {% endif %}
           <div>
             ≈ $ {{ e.clp_min|clp }} – {{ e.clp_max|clp }} CLP
             <span class="nota">(dólar {{ res.tc }})</span>
@@ -178,7 +273,7 @@
                   <td class="n">{{ e.imp_max.arancel|usd }}</td>
                 </tr>
                 <tr>
-                  <td>IVA 19% (sobre CIF + arancel)</td>
+                  <td>IVA 19% {% if res.tlc %}(sobre el valor CIF){% else %}(sobre CIF + arancel){% endif %}</td>
                   <td class="n">{{ e.imp_min.iva|usd }}</td>
                   <td class="n">{{ e.imp_max.iva|usd }}</td>
                 </tr>
@@ -192,10 +287,13 @@
           {% endif %}
         </div>
       {% endwith %}
+      {% if forloop.last and not forloop.first %}
+        </details>
+      {% endif %}
     {% endfor %}
 
     <p class="nota">
-      No incluye recargos adicionales de la naviera.
+      No incluye recargos adicionales de la naviera ni el seguro, que CINTAC contrata directamente.
       {% if not res.valor %}
         Arancel e IVA se calculan sobre el valor CIF de la mercancía; ingrese su valor para estimarlos.
       {% endif %}
@@ -204,12 +302,51 @@
     <form method="post" action="{% url 'guardar' %}" class="row noprint">
       {% csrf_token %}
       {% for k, v in request.GET.items %}
-        <input type="hidden" name="{{ k }}" value="{{ v }}">
+        {% if k != "emb" %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}
       {% endfor %}
-      <button type="submit">Guardar en el historial</button>
-      <button type="button" class="sec btn" onclick="print()">Imprimir / PDF</button>
+      <input type="hidden" name="emb" value="{{ res.tarifa.pk }}">
+      {% if request.user.is_authenticated %}
+        <button type="submit">Guardar con {{ res.embarcador }}</button>
+      {% else %}
+        <a class="btn" href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}">Inicia sesión para guardar</a>
+      {% endif %}
+      <a class="btn sec" href="{% url 'informe' %}?{{ res.query_informe }}">Descargar informe PDF</a>
+      <button type="button" class="sec btn" onclick="print()">Imprimir</button>
     </form>
   {% endif %}
+
+  <style>
+    details.otras {
+      margin-bottom: 18px;
+    }
+    details.otras > summary {
+      cursor: pointer;
+      color: var(--naranja);
+      font-weight: 600;
+      padding: 6px 0 12px;
+    }
+    table.ofertas tbody tr {
+      cursor: pointer;
+    }
+    table.ofertas tbody tr:hover td {
+      background: #fbf3ee;
+    }
+    table.ofertas tr.sel td {
+      background: #fbe9df;
+    }
+    table.ofertas tr.sel td:first-child {
+      box-shadow: inset 3px 0 0 var(--naranja);
+    }
+    .link-dolar {
+      background: none;
+      color: var(--naranja);
+      padding: 2px 0;
+      border: 0;
+      font-size: 12.5px;
+      font-weight: 600;
+      text-decoration: underline;
+    }
+  </style>
 
   <script>
     const modoSelect = document.getElementById("modo");
@@ -227,4 +364,4 @@
     modoSelect.addEventListener("change", actualizarModo);
     actualizarModo();
   </script>
-{% endblock %}
+{% endblock %}

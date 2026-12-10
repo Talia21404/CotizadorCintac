@@ -165,4 +165,4 @@ class PlanillasYPermisosTests(TestCase):
         self.assertEqual(resp_op.status_code, 200)
         self.assertEqual(len(resp_op.context["filas"]), 1)
 
-        self.client
+        self.client

@@ -18,15 +18,30 @@
       </div>
       <p class="nota">
         Solo .xlsx de hasta {{ maxmb }} MB. Se lee la hoja cuyo nombre contenga «Tarifas». La planilla original nunca se modifica.
-        La planilla de ejemplo trae tarifas <b>ilustrativas</b> y tres problemas a propósito (Clave inconsistente y una ruta repetida) para probar la revisión.
+        Para comparar embarcadores, agregue la columna <b>«Embarcador»</b> y una fila por cada oferta de la misma ruta
+        (por ejemplo, los 3 embarcadores con que cotiza CINTAC). Si la columna no existe, cada ruta tiene una sola tarifa.
+        La planilla de ejemplo trae tarifas <b>ilustrativas</b> de 3 embarcadores y dos problemas a propósito
+        (Clave inconsistente y una ruta repetida con el mismo embarcador) para probar la revisión.
       </p>
     </form>
   </div>
 
+  <form method="post" action="{% url 'eliminar_planillas' %}" id="f-eliminar">{% csrf_token %}</form>
+
   <div class="card">
+    <div class="acciones-planillas">
+      <span class="nota" id="contador-pl">0 planillas seleccionadas</span>
+      <button type="submit" form="f-eliminar" id="btn-eliminar-pl" class="btn-peligro" disabled>
+        Eliminar seleccionadas
+      </button>
+    </div>
+    <div style="overflow-x: auto;">
     <table>
       <thead>
         <tr>
+          <th style="width: 34px;">
+            <input type="checkbox" id="marcar-todas-pl" title="Marcar todas" aria-label="Marcar todas">
+          </th>
           <th>N°</th>
           <th>Archivo</th>
           <th>Fecha</th>
@@ -37,7 +52,14 @@
       </thead>
       <tbody>
         {% for c in cargas %}
-          <tr>
+          <tr class="{% if c.vigente %}fila-vigente{% endif %}">
+            <td>
+              {% if c.vigente %}
+                <input type="checkbox" disabled title="La planilla vigente no se puede eliminar" aria-label="Planilla vigente">
+              {% else %}
+                <input type="checkbox" name="ids" value="{{ c.id }}" form="f-eliminar" class="sel-pl" data-nombre="{{ c.archivo }}" aria-label="Seleccionar {{ c.archivo }}">
+              {% endif %}
+            </td>
             <td>{{ c.id }}</td>
             <td>
               {{ c.archivo }}
@@ -49,24 +71,98 @@
             <td>{{ c.subido_por.username|default:"—" }}</td>
             <td class="n">{{ c.n }}</td>
             <td class="n">
-              {% if not c.vigente %}
-                <form method="post" action="{% url 'hacer_vigente' c.id %}">
-                  {% csrf_token %}
-                  <button type="submit" class="sec btn" style="padding: 4px 10px;">Hacer vigente</button>
-                </form>
+              {% if c.vigente %}
+                <span class="nota">En uso en el cotizador</span>
+              {% else %}
+                <div class="row" style="gap: 6px; justify-content: flex-end; flex-wrap: nowrap;">
+                  <form method="post" action="{% url 'hacer_vigente' c.id %}">
+                    {% csrf_token %}
+                    <button type="submit" class="sec btn" style="padding: 4px 10px;">Seleccionar como vigente</button>
+                  </form>
+                  <form method="post" action="{% url 'eliminar_planillas' %}"
+                        onsubmit="return confirm('¿Eliminar la planilla «{{ c.archivo|escapejs }}»? Esta acción no se puede deshacer. Las cotizaciones guardadas se conservan.');">
+                    {% csrf_token %}
+                    <input type="hidden" name="ids" value="{{ c.id }}">
+                    <button type="submit" class="btn-peligro" style="padding: 4px 10px;">Eliminar</button>
+                  </form>
+                </div>
               {% endif %}
             </td>
           </tr>
         {% empty %}
           <tr>
-            <td colspan="6">Aún no hay planillas cargadas.</td>
+            <td colspan="7">Aún no hay planillas cargadas.</td>
           </tr>
         {% endfor %}
       </tbody>
     </table>
+    </div>
+    <p class="nota" style="margin-bottom: 0;">
+      La planilla vigente es la que usa el cotizador y no se puede eliminar: para borrarla, primero selecciona otra como vigente.
+    </p>
   </div>
 
+  <style>
+    .acciones-planillas {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .btn-peligro {
+      background: #fff;
+      color: var(--err);
+      border: 1px solid var(--err);
+      font-size: 13px;
+    }
+    .btn-peligro:hover:not(:disabled) {
+      background: var(--err);
+      color: #fff;
+    }
+    .btn-peligro:disabled {
+      opacity: .45;
+      cursor: not-allowed;
+    }
+    tr.fila-vigente td {
+      background: #f1f8f3;
+    }
+    input[type="checkbox"] {
+      width: 17px;
+      height: 17px;
+      accent-color: var(--naranja);
+    }
+  </style>
+
 <script>
+  // Selección múltiple para eliminar
+  const todasPl = document.getElementById("marcar-todas-pl");
+  const casillasPl = Array.from(document.querySelectorAll("input.sel-pl"));
+  const btnElimPl = document.getElementById("btn-eliminar-pl");
+  const contadorPl = document.getElementById("contador-pl");
+  const formElim = document.getElementById("f-eliminar");
+
+  function actualizarPl() {
+    const n = casillasPl.filter(c => c.checked).length;
+    btnElimPl.disabled = n === 0;
+    contadorPl.textContent = n === 1 ? "1 planilla seleccionada" : n + " planillas seleccionadas";
+    todasPl.checked = n > 0 && n === casillasPl.length;
+    todasPl.indeterminate = n > 0 && n < casillasPl.length;
+  }
+  todasPl.addEventListener("change", () => {
+    casillasPl.forEach(c => { c.checked = todasPl.checked; });
+    actualizarPl();
+  });
+  casillasPl.forEach(c => c.addEventListener("change", actualizarPl));
+  if (!casillasPl.length) todasPl.disabled = true;
+  formElim.addEventListener("submit", function (e) {
+    const n = casillasPl.filter(c => c.checked).length;
+    if (!confirm("¿Eliminar " + n + " planilla(s)? Esta acción no se puede deshacer. Las cotizaciones guardadas se conservan.")) {
+      e.preventDefault();
+    }
+  });
+  actualizarPl();
+
   const formSubir = document.getElementById("fsubir");
   if (formSubir) {
     formSubir.addEventListener("submit", function (e) {
@@ -77,4 +173,4 @@
     });
   }
 </script>
-{% endblock %}
+{% endblock %}

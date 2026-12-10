@@ -4,14 +4,26 @@
 
 {% block cuerpo %}
 <div class="card">
-  <h1>Generar código de acceso</h1>
-  <p class="sub">Crea un código de un solo uso vinculado al correo del nuevo usuario.</p>
+  <h1>Usuarios y códigos de acceso</h1>
+  <p class="sub">
+    Crea un código de un solo uso vinculado al correo del nuevo usuario y elige su rol.
+    Jefatura y Analistas tienen acceso total (cotizar, cargar planillas y gestionar usuarios);
+    «Solo consulta» puede cotizar y ver su historial.
+  </p>
 
   <form method="post" class="row">
     {% csrf_token %}
     <div style="flex: 1; min-width: 240px;">
       <label for="email">Correo del usuario</label>
       <input type="email" id="email" name="email" required placeholder="usuario@empresa.cl">
+    </div>
+    <div style="min-width: 190px;">
+      <label for="rol">Rol</label>
+      <select id="rol" name="rol">
+        {% for valor, nombre in roles %}
+          <option value="{{ valor }}" {% if valor == "analista" %}selected{% endif %}>{{ nombre }}</option>
+        {% endfor %}
+      </select>
     </div>
     <div style="align-self: flex-end;">
       <button type="submit">Generar código</button>
@@ -21,19 +33,26 @@
   {% if codigo_creado %}
     <div class="msg ok" style="margin-top: 16px;">
       <strong>Correo:</strong> {{ codigo_creado.email }}<br>
+      <strong>Rol:</strong> {{ codigo_creado.get_rol_display }}<br>
       <strong>Código generado:</strong> <code>{{ codigo_creado.code }}</code>
     </div>
   {% endif %}
 </div>
 
 <div class="card">
-  <h2>Últimos códigos generados</h2>
+  <h2>Registro de códigos generados</h2>
+  <p class="sub">Cada código vence a los {{ dias_vigencia }} días y sirve una sola vez.</p>
+  <div style="overflow-x: auto;">
   <table>
     <thead>
       <tr>
         <th>Correo</th>
         <th>Código</th>
+        <th>Generado</th>
+        <th>Rol</th>
+        <th>Generado por</th>
         <th>Estado</th>
+        <th>Cuenta creada</th>
       </tr>
     </thead>
     <tbody>
@@ -41,18 +60,108 @@
         <tr>
           <td>{{ item.email }}</td>
           <td><code>{{ item.code }}</code></td>
+          <td>{{ item.created_at|date:"d-m-Y H:i" }}</td>
+          <td>{{ item.get_rol_display }}</td>
+          <td>{{ item.creado_por.username|default:"—" }}</td>
           <td>
-            {% if item.used %}
-              <span class="tag w">Usado</span>
+            {% if item.usuario %}
+              <span class="tag v">Activado</span>
+            {% elif item.used and item.used_at %}
+              <span class="tag w">Cuenta eliminada</span>
+            {% elif item.used %}
+              <span class="tag w">Anulado</span>
+            {% elif not item.is_valid %}
+              <span class="tag w">Vencido</span>
             {% else %}
               <span class="tag v">Disponible</span>
             {% endif %}
           </td>
+          <td>
+            {% if item.usuario %}
+              {{ item.usuario.username }}<br><small>{{ item.used_at|date:"d-m-Y H:i" }}</small>
+            {% else %}—{% endif %}
+          </td>
         </tr>
       {% empty %}
-        <tr><td colspan="3">Sin códigos generados aún.</td></tr>
+        <tr><td colspan="7">Sin códigos generados aún.</td></tr>
       {% endfor %}
     </tbody>
   </table>
+  </div>
+</div>
+
+<style>
+  .form-rol select {
+    padding: 5px 8px;
+    font-size: 13px;
+    min-width: 150px;
+  }
+  .btn-eliminar {
+    background: #fff;
+    color: var(--err);
+    border: 1px solid var(--err);
+    padding: 5px 12px;
+    font-size: 13px;
+  }
+  .btn-eliminar:hover {
+    background: var(--err);
+    color: #fff;
+  }
+</style>
+
+<div class="card">
+  <h2>Usuarios registrados ({{ usuarios|length }})</h2>
+  <div style="overflow-x: auto;">
+  <table>
+    <thead>
+      <tr>
+        <th>Usuario</th>
+        <th>Correo</th>
+        <th>Rol</th>
+        <th>Fecha de registro</th>
+        <th>Último ingreso</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for u in usuarios %}
+        <tr>
+          <td>{{ u.username }}</td>
+          <td>{{ u.email|default:"—" }}</td>
+          <td>
+            {% if u.pk != request.user.pk %}
+              <form method="post" action="{% url 'cambiar_rol' u.pk %}" class="form-rol">
+                {% csrf_token %}
+                <select name="rol" aria-label="Rol de {{ u.username }}" onchange="this.form.submit()">
+                  {% for valor, nombre in roles %}
+                    <option value="{{ valor }}" {% if valor == u.rol %}selected{% endif %}>{{ nombre }}</option>
+                  {% endfor %}
+                </select>
+                <noscript><button type="submit">Cambiar</button></noscript>
+              </form>
+            {% else %}
+              {{ u.rol_txt }}
+            {% endif %}
+          </td>
+          <td>{{ u.date_joined|date:"d-m-Y H:i" }}</td>
+          <td>{{ u.last_login|date:"d-m-Y H:i"|default:"Nunca" }}</td>
+          <td>
+            {% if u.pk != request.user.pk %}
+              <form method="post" action="{% url 'eliminar_usuario' u.pk %}"
+                    onsubmit="return confirm('¿Eliminar al usuario {{ u.username|escapejs }}? Esta acción no se puede deshacer. Sus cotizaciones se conservan en el historial.');">
+                {% csrf_token %}
+                <button type="submit" class="btn-eliminar">Eliminar</button>
+              </form>
+            {% else %}
+              <span class="nota">(tú)</span>
+            {% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6">No hay usuarios registrados.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
 </div>
 {% endblock %}

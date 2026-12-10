@@ -1,0 +1,432 @@
+{% extends "cotizador/base.html" %}
+{% load static %}
+
+{% block titulo %}Inicio{% endblock %}
+
+{% block cuerpo %}
+<style>
+  .hero {
+    background: #fff;
+    border: 1px solid var(--borde);
+    border-radius: 12px;
+    overflow: hidden;
+    margin-bottom: 18px;
+  }
+
+  .hero img {
+    display: block;
+    width: 100%;
+    height: 300px;
+    object-fit: cover;
+    object-position: center 35%;
+  }
+
+  .hero .texto {
+    padding: 22px 24px 24px;
+  }
+
+  .hero h1 {
+    font-size: 28px;
+    margin-bottom: 6px;
+  }
+
+  .hero h1 b {
+    color: var(--naranja);
+  }
+
+  .hero p {
+    margin: 0 0 10px;
+    max-width: 760px;
+  }
+
+  .hero-cuerpo {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 240px;
+    gap: 24px;
+    align-items: start;
+  }
+
+  .dolar {
+    background: var(--gris);
+    border: 1px solid var(--borde);
+    border-top: 3px solid var(--naranja);
+    border-radius: 10px;
+    padding: 16px 18px;
+    text-align: center;
+  }
+
+  .dolar-titulo {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: #66717c;
+  }
+
+  .dolar-valor {
+    font-size: 32px;
+    font-weight: 800;
+    line-height: 1.2;
+    margin: 6px 0 2px;
+    color: var(--oscuro);
+  }
+
+  .dolar-valor.sin {
+    color: #9aa3ab;
+  }
+
+  .dolar-unidad {
+    font-size: 13px;
+    color: #4b5563;
+  }
+
+  .dolar-meta {
+    font-size: 12px;
+    color: #66717c;
+    margin-top: 10px;
+  }
+
+  .dolar-cab {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .dolar-refrescar {
+    background: none;
+    border: 1px solid var(--borde);
+    color: #66717c;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border-radius: 50%;
+    font-size: 15px;
+    line-height: 1;
+  }
+
+  .dolar-refrescar:hover {
+    color: var(--naranja);
+    border-color: var(--naranja);
+  }
+
+  .dolar-refrescar.girando {
+    animation: girar .8s linear infinite;
+  }
+
+  @keyframes girar {
+    to { transform: rotate(360deg); }
+  }
+
+  .dolar-var {
+    font-size: 13px;
+    font-weight: 600;
+    min-height: 18px;
+    margin-top: 4px;
+  }
+
+  .dolar-var.sube { color: var(--err); }
+  .dolar-var.baja { color: var(--ok); }
+  .dolar-var.igual { color: #66717c; }
+  .dolar-var small { font-weight: 400; color: #66717c; }
+
+  .dolar-grafico {
+    margin-top: 12px;
+  }
+
+  .dolar-rangos {
+    display: flex;
+    justify-content: center;
+    gap: 4px;
+    margin-bottom: 6px;
+  }
+
+  .dolar-rangos button {
+    background: #fff;
+    color: #4b5563;
+    border: 1px solid var(--borde);
+    padding: 2px 10px;
+    font-size: 12px;
+    border-radius: 999px;
+  }
+
+  .dolar-rangos button.on {
+    background: var(--oscuro);
+    border-color: var(--oscuro);
+    color: #fff;
+  }
+
+  #dolar-svg {
+    width: 100%;
+    height: 70px;
+    display: block;
+    cursor: crosshair;
+    overflow: visible;
+  }
+
+  .dolar-tip {
+    font-size: 12px;
+    color: var(--oscuro);
+    min-height: 17px;
+    margin-top: 4px;
+  }
+
+  .dolar-minmax {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: #66717c;
+  }
+
+  .pasos {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 14px;
+  }
+
+  .paso {
+    background: #fff;
+    border: 1px solid var(--borde);
+    border-top: 3px solid var(--naranja);
+    border-radius: 10px;
+    padding: 16px 18px;
+  }
+
+  .paso h3 {
+    margin: 0 0 6px;
+    font-size: 16px;
+  }
+
+  .paso p {
+    margin: 0 0 12px;
+    font-size: 14px;
+    color: #4b5563;
+  }
+
+  .paso .dato {
+    font-size: 13px;
+    color: #66717c;
+    margin-bottom: 10px;
+  }
+
+  @media (max-width: 760px) {
+    .hero-cuerpo {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @media (max-width: 560px) {
+    .hero img {
+      height: 180px;
+    }
+
+    .hero h1 {
+      font-size: 22px;
+    }
+  }
+</style>
+
+<section class="hero">
+  <img src="{% static 'cotizador/img/inicio.jpg' %}" alt="Edificio de CINTAC con su logo en la fachada">
+  <div class="texto hero-cuerpo">
+   <div class="hero-desc">
+    <h1>Cotizador de fletes marítimos <b>CINTAC</b></h1>
+    <p>
+      Herramienta interna de CINTAC para estimar el costo del flete marítimo de las
+      importaciones que llegan a los puertos de Valparaíso y San Antonio.
+    </p>
+    <p>
+      A partir de la planilla de tarifas que mantiene CINTAC, compara en una sola
+      pantalla las ofertas de los embarcadores para cada ruta: costo, tiempo de tránsito y fecha
+      estimada de llegada, destacando la opción más económica y la más rápida. Calcula la
+      combinación de contenedores más conveniente (máximo 25 t por contenedor), convierte entre
+      kilos y toneladas y entre dólares y pesos con el dólar observado del día, permite agregar un
+      margen de contingencia a los días de viaje y costos locales, y estima el IVA sobre el valor CIF.
+    </p>
+    <p>
+      Cada cotización se puede descargar como informe PDF y guardar en un historial exportable.
+    </p>
+    <p class="nota">Los valores son referenciales y no incluyen recargos adicionales de la naviera.</p>
+   </div>
+
+    <aside class="dolar" id="widget-dolar" aria-label="Precio del dólar" aria-live="polite">
+      <div class="dolar-cab">
+        <span class="dolar-titulo">Dólar hoy</span>
+        <button type="button" class="dolar-refrescar" id="dolar-refrescar" title="Actualizar ahora" aria-label="Actualizar dólar">↻</button>
+      </div>
+      <div class="dolar-valor" id="dolar-valor">—</div>
+      <div class="dolar-unidad">pesos chilenos por US$ 1</div>
+      <div class="dolar-var" id="dolar-var"></div>
+
+      <div class="dolar-grafico" id="dolar-grafico-caja">
+        <div class="dolar-rangos" role="group" aria-label="Rango del gráfico">
+          <button type="button" data-dias="7">7 días</button>
+          <button type="button" data-dias="30" class="on">30 días</button>
+        </div>
+        <svg id="dolar-svg" viewBox="0 0 200 70" preserveAspectRatio="none" role="img" aria-label="Evolución del dólar"></svg>
+        <div class="dolar-tip" id="dolar-tip">&nbsp;</div>
+        <div class="dolar-minmax" id="dolar-minmax"></div>
+      </div>
+
+      <div class="dolar-meta" id="dolar-meta"></div>
+    </aside>
+  </div>
+</section>
+
+<div class="pasos">
+  <div class="paso">
+    <h3>Cotizar un flete</h3>
+    <p>Elige la ruta y la carga, y compara las ofertas de los embarcadores.</p>
+    <div class="dato">
+      {% if carga %}
+        Planilla vigente: {{ carga.archivo }} · {{ n_rutas }} ruta{{ n_rutas|pluralize }}
+      {% else %}
+        Aún no hay una planilla de tarifas cargada.
+      {% endif %}
+    </div>
+    <a class="btn" href="{% url 'cotizar' %}">Ir a Cotizar</a>
+  </div>
+
+  <div class="paso">
+    <h3>Revisar el historial</h3>
+    <p>Consulta las cotizaciones guardadas y exporta las que necesites en Excel, CSV o PDF.</p>
+    <div class="dato">
+      {{ n_cotizaciones }} cotizaci{{ n_cotizaciones|pluralize:"ón,ones" }}
+      {% if request.user.is_staff %}en total{% else %}tuya{{ n_cotizaciones|pluralize }}{% endif %}
+    </div>
+    <a class="btn sec" href="{% url 'historial' %}">Ver historial</a>
+  </div>
+
+  {% if request.user.is_staff %}
+    <div class="paso">
+      <h3>Administración</h3>
+      <p>Carga nuevas planillas de tarifas y gestiona el acceso de los usuarios.</p>
+      <div class="dato">Solo para Jefatura y Analistas.</div>
+      <a class="btn sec" href="{% url 'planillas' %}">Planillas</a>
+      <a class="btn sec" href="{% url 'generar_codigo' %}">Usuarios</a>
+    </div>
+  {% endif %}
+</div>
+{{ dolar|json_script:"dolar-datos" }}
+<script>
+(function () {
+  const URL_API = "{% url 'dolar_api' %}";
+  const CADA_MS = 10 * 60 * 1000; // se actualiza solo cada 10 minutos
+  let datos = JSON.parse(document.getElementById("dolar-datos").textContent);
+  let dias = 30;
+
+  const $ = (id) => document.getElementById(id);
+  const fmt = (n, dec = 2) =>
+    Number(n).toLocaleString("es-CL", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  const fFecha = (iso) => { const [a, m, d] = iso.split("-"); return d + "-" + m + "-" + a; };
+  const fCorta = (iso) => { const [, m, d] = iso.split("-"); return d + "-" + m; };
+
+  function pintar() {
+    const valor = $("dolar-valor"), varEl = $("dolar-var"), meta = $("dolar-meta");
+    if (!datos.valor) {
+      valor.textContent = "—";
+      valor.classList.add("sin");
+      varEl.textContent = "";
+      meta.innerHTML = "No se pudo obtener el dólar en este momento. En el cotizador puedes ingresarlo a mano.";
+      $("dolar-grafico-caja").style.display = "none";
+      return;
+    }
+    valor.classList.remove("sin");
+    valor.textContent = "$ " + fmt(datos.valor);
+
+    const v = datos.variacion;
+    varEl.className = "dolar-var";
+    if (v) {
+      const dif = Number(v.dif);
+      const flecha = dif > 0 ? "▲" : dif < 0 ? "▼" : "■";
+      varEl.classList.add(dif > 0 ? "sube" : dif < 0 ? "baja" : "igual");
+      varEl.innerHTML = flecha + " " + (dif > 0 ? "+" : "") + fmt(dif) + " (" + (dif > 0 ? "+" : "") +
+        fmt(v.pct) + "%) <small>vs. día anterior</small>";
+    } else {
+      varEl.textContent = "";
+    }
+
+    const ahora = new Date();
+    meta.innerHTML =
+      (datos.origen === "respaldo" ? '<span class="tag w">último valor conocido</span><br>' : "") +
+      "Valor del " + fFecha(datos.fecha) + " · " + datos.fuente + "<br>" +
+      "Actualizado a las " + ahora.toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" }) +
+      " · se renueva cada 10 min";
+
+    dibujar();
+  }
+
+  function dibujar() {
+    const caja = $("dolar-grafico-caja"), svg = $("dolar-svg");
+    const serie = (datos.serie || []).slice(-dias);
+    if (serie.length < 2) { caja.style.display = "none"; return; }
+    caja.style.display = "";
+
+    const vals = serie.map((p) => Number(p.valor));
+    const min = Math.min(...vals), max = Math.max(...vals);
+    const margen = (max - min) * 0.15 || 1;
+    const lo = min - margen, hi = max + margen;
+    const W = 200, H = 70;
+    const x = (i) => (i / (serie.length - 1)) * W;
+    const y = (val) => H - ((val - lo) / (hi - lo)) * H;
+    const puntos = vals.map((val, i) => x(i).toFixed(1) + "," + y(val).toFixed(1));
+    const sube = vals[vals.length - 1] >= vals[0];
+    const color = sube ? "var(--err)" : "var(--ok)";
+
+    svg.innerHTML =
+      '<polygon points="0,' + H + " " + puntos.join(" ") + " " + W + "," + H + '" fill="' + color + '" opacity=".10"></polygon>' +
+      '<polyline points="' + puntos.join(" ") + '" fill="none" stroke="' + color + '" stroke-width="1.8" vector-effect="non-scaling-stroke"></polyline>' +
+      '<line id="dolar-guia" x1="0" x2="0" y1="0" y2="' + H + '" stroke="#9aa3ab" stroke-dasharray="2 2" vector-effect="non-scaling-stroke" visibility="hidden"></line>' +
+      '<circle id="dolar-punto" r="3" fill="' + color + '" stroke="#fff" stroke-width="1.5" vector-effect="non-scaling-stroke" visibility="hidden"></circle>';
+
+    $("dolar-minmax").innerHTML =
+      "<span>mín $ " + fmt(min) + "</span><span>máx $ " + fmt(max) + "</span>";
+    const tipBase = fCorta(serie[0].fecha) + " a " + fCorta(serie[serie.length - 1].fecha);
+    $("dolar-tip").textContent = tipBase;
+
+    const guia = $("dolar-guia"), punto = $("dolar-punto");
+    function mover(ev) {
+      const r = svg.getBoundingClientRect();
+      const cx = (ev.touches ? ev.touches[0].clientX : ev.clientX) - r.left;
+      const i = Math.max(0, Math.min(serie.length - 1, Math.round((cx / r.width) * (serie.length - 1))));
+      guia.setAttribute("x1", x(i)); guia.setAttribute("x2", x(i));
+      punto.setAttribute("cx", x(i)); punto.setAttribute("cy", y(vals[i]));
+      guia.setAttribute("visibility", "visible"); punto.setAttribute("visibility", "visible");
+      $("dolar-tip").textContent = fFecha(serie[i].fecha) + ": $ " + fmt(vals[i]);
+    }
+    function salir() {
+      guia.setAttribute("visibility", "hidden"); punto.setAttribute("visibility", "hidden");
+      $("dolar-tip").textContent = tipBase;
+    }
+    svg.onmousemove = mover; svg.ontouchmove = mover;
+    svg.onmouseleave = salir; svg.ontouchend = salir;
+  }
+
+  async function actualizar() {
+    const btn = $("dolar-refrescar");
+    btn.classList.add("girando");
+    try {
+      const r = await fetch(URL_API, { headers: { Accept: "application/json" } });
+      if (r.ok) { datos = await r.json(); pintar(); }
+    } catch (e) {
+      /* sin conexión: se mantiene el último valor mostrado */
+    } finally {
+      btn.classList.remove("girando");
+    }
+  }
+
+  document.querySelectorAll(".dolar-rangos button").forEach((b) => {
+    b.addEventListener("click", () => {
+      document.querySelectorAll(".dolar-rangos button").forEach((o) => o.classList.remove("on"));
+      b.classList.add("on");
+      dias = Number(b.dataset.dias);
+      dibujar();
+    });
+  });
+  $("dolar-refrescar").addEventListener("click", actualizar);
+  setInterval(actualizar, CADA_MS);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) actualizar(); });
+
+  pintar();
+})();
+</script>
+{% endblock %}

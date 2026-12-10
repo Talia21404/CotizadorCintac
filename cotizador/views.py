@@ -1,3 +1,5 @@
+import csv
+from datetime import timedelta
 from decimal import Decimal
 import io
 
@@ -5,19 +7,29 @@ from django.contrib import messages
 from django.contrib.auth import authenticate, login
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib.auth.models import User
-from django.core.exceptions import PermissionDenied
-from django.db import transaction
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.validators import validate_email
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Max
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from openpyxl import Workbook
 
-from .models import Carga, Cotizacion, InvitationCode, Tarifa
+from .informes import informe_cotizacion_pdf
+from .models import ROLES, ROLES_ADMIN, Carga, Cotizacion, InvitationCode, Perfil, Tarifa
 from .services import (
+    CAP_20,
+    CAP_40,
+    MAX_MARGEN,
     MAX_PLANILLAS,
     NOMBRES,
     PlanillaError,
+    TC_MAX,
+    TC_MIN,
+    TC_TOLERANCIA,
     a_decimal,
     calcular_cotizacion,
     carga_vigente,
@@ -25,10 +37,12 @@ from .services import (
     leer_planilla,
     norm,
     plantilla_ejemplo,
+    resumen_dolar,
     validar_fila,
 )
 
 MAX_MB = 5
+DIAS_VIGENCIA_CODIGO = 7
 SESSION_PEND_KEY = "pendiente_planilla"
 
 
@@ -41,10 +55,29 @@ def admin_required(view_func):
         if not request.user.is_authenticated:
             return redirect("login")
         if not request.user.is_staff:
-            raise PermissionDenied("Solo el administrador puede acceder a esta sección.")
+            raise PermissionDenied("Solo Jefatura y Analistas pueden acceder a esta sección.")
         return view_func(request, *args, **kwargs)
 
     return _wrapped
+
+
+ROLES_TXT = dict(ROLES)
+
+
+def rol_de(user):
+    perfil = getattr(user, "perfil", None) if user.pk else None
+    if perfil:
+        return perfil.rol
+    return "jefatura" if user.is_staff else "consulta"
+
+
+def asignar_rol(user, rol):
+    """Jefatura y Analista = acceso total (is_staff). Consulta = solo cotizar."""
+    Perfil.objects.update_or_create(usuario=user, defaults={"rol": rol})
+    es_admin = rol in ROLES_ADMIN
+    if user.is_staff != es_admin and not user.is_superuser:
+        user.is_staff = es_admin
+        user.save(update_fields=["is_staff"])
 
 
 def _authenticate_flexible(request, dato, password):
@@ -62,7 +95,7 @@ def _authenticate_flexible(request, dato, password):
 
 def login_view(request):
     if request.user.is_authenticated:
-        return redirect("cotizar")
+        return redirect("inicio")
 
     if request.method == "POST":
         dato = request.POST.get("username", "").strip()
@@ -72,7 +105,11 @@ def login_view(request):
         if user is not None:
             login(request, user)
             messages.success(request, "¡Sesión iniciada correctamente!")
-            return redirect("cotizar")
+            # Vuelve a la página de origen (p. ej. la cotización hecha como invitado)
+            destino = request.GET.get("next", "")
+            if destino and url_has_allowed_host_and_scheme(destino, allowed_hosts={request.get_host()}):
+                return redirect(destino)
+            return redirect("inicio")
 
         messages.error(request, "Correo o contraseña incorrectos.")
 
@@ -86,89 +123,203 @@ def generar_codigo_view(request):
 
     if request.method == "POST":
         email = request.POST.get("email", "").strip().lower()
+        rol = request.POST.get("rol", "analista")
+        if rol not in ROLES_TXT:
+            rol = "analista"
+
+        try:
+            validate_email(email)
+        except ValidationError:
+            email = ""
 
         if not email:
             messages.error(request, "Debes ingresar un correo válido.")
         elif User.objects.filter(email__iexact=email).exists():
             messages.warning(request, "Ya existe una cuenta registrada con ese correo.")
         else:
-            InvitationCode.objects.filter(email__iexact=email, used=False).update(used=True)
-            codigo_creado = InvitationCode.objects.create(email=email)
+            with transaction.atomic():
+                # Invalida códigos anteriores sin usar para ese correo
+                InvitationCode.objects.filter(email__iexact=email, used=False).update(used=True)
+                codigo_creado = InvitationCode.objects.create(
+                    email=email,
+                    rol=rol,
+                    creado_por=request.user,
+                    expires_at=timezone.now() + timedelta(days=DIAS_VIGENCIA_CODIGO),
+                )
             messages.success(
                 request,
-                f"Código generado para {email}: {codigo_creado.code}",
+                f"Código generado para {email} ({ROLES_TXT[rol]}): {codigo_creado.code}",
             )
 
-    codigos = InvitationCode.objects.order_by("-created_at")[:20]
+    codigos = InvitationCode.objects.select_related("creado_por", "usuario").order_by("-created_at")[:50]
+    usuarios = list(User.objects.select_related("perfil").order_by("-date_joined"))
+    for u in usuarios:
+        u.rol = rol_de(u)
+        u.rol_txt = ROLES_TXT[u.rol]
     return render(
         request,
         "cotizador/generar_codigo.html",
-        {"codigo_creado": codigo_creado, "codigos": codigos},
+        {
+            "codigo_creado": codigo_creado,
+            "codigos": codigos,
+            "usuarios": usuarios,
+            "dias_vigencia": DIAS_VIGENCIA_CODIGO,
+            "roles": ROLES,
+        },
     )
 
 
-@transaction.atomic
+@login_required
+@admin_required
+def eliminar_usuario_view(request, user_id):
+    if request.method != "POST":
+        return redirect("generar_codigo")
+
+    usuario = get_object_or_404(User, pk=user_id)
+
+    if usuario.pk == request.user.pk:
+        messages.error(request, "No puedes eliminar tu propia cuenta.")
+    elif usuario.is_superuser and not request.user.is_superuser:
+        messages.error(request, "Solo un superusuario puede eliminar a otro superusuario.")
+    elif usuario.is_staff and User.objects.filter(is_staff=True, is_active=True).count() <= 1:
+        messages.error(request, "No se puede eliminar al único usuario con acceso total.")
+    else:
+        nombre = usuario.username
+        # Sus cotizaciones se conservan en el historial (usuario queda en blanco)
+        usuario.delete()
+        messages.success(request, f"Usuario «{nombre}» eliminado.")
+
+    return redirect("generar_codigo")
+
+
+@login_required
+@admin_required
+def cambiar_rol_view(request, user_id):
+    if request.method != "POST":
+        return redirect("generar_codigo")
+
+    usuario = get_object_or_404(User, pk=user_id)
+    rol = request.POST.get("rol", "")
+    if rol not in ROLES_TXT:
+        messages.error(request, "Rol no válido.")
+    elif usuario.pk == request.user.pk and rol not in ROLES_ADMIN:
+        messages.error(request, "No puedes quitarte a ti misma/o el acceso total.")
+    elif (
+        rol not in ROLES_ADMIN
+        and usuario.is_staff
+        and User.objects.filter(is_staff=True, is_active=True).count() <= 1
+    ):
+        messages.error(request, "Debe quedar al menos un usuario con acceso total.")
+    elif usuario.is_superuser and rol not in ROLES_ADMIN:
+        messages.error(request, "Un superusuario siempre mantiene acceso total.")
+    else:
+        asignar_rol(usuario, rol)
+        messages.success(request, f"«{usuario.username}» ahora es {ROLES_TXT[rol]}.")
+
+    return redirect("generar_codigo")
+
+
 def activar_cuenta_view(request):
     if request.method == "POST":
         email = request.POST.get("email", "").strip().lower()
         code = request.POST.get("code", "").strip().upper()
         password = request.POST.get("password", "")
         password2 = request.POST.get("password2", "")
+        ctx = {"email": email, "code": code}
 
         if not email or not code or not password:
             messages.error(request, "Completa el correo, el código y la contraseña.")
-            return render(request, "cotizador/activar_cuenta.html", {"email": email, "code": code})
+            return render(request, "cotizador/activar_cuenta.html", ctx)
 
         if password != password2:
             messages.error(request, "Las contraseñas no coinciden.")
-            return render(request, "cotizador/activar_cuenta.html", {"email": email, "code": code})
+            return render(request, "cotizador/activar_cuenta.html", ctx)
 
-        if User.objects.filter(email__iexact=email).exists():
+        if User.objects.filter(email__iexact=email).exists() or User.objects.filter(username__iexact=email).exists():
             messages.error(request, "Ese correo ya tiene una cuenta activa. Inicia sesión.")
             return redirect("login")
 
         invitacion = InvitationCode.objects.filter(email__iexact=email, code=code).first()
         if not invitacion or not invitacion.is_valid():
             messages.error(request, "El código es inválido, ya fue utilizado o expiró.")
-            return render(request, "cotizador/activar_cuenta.html", {"email": email, "code": code})
+            return render(request, "cotizador/activar_cuenta.html", ctx)
 
-        username = email
-        User.objects.create_user(
-            username=username,
-            email=email,
-            password=password,
-        )
+        # Aplica las reglas de AUTH_PASSWORD_VALIDATORS (create_user no las aplica solo)
+        try:
+            validate_password(password, user=User(username=email, email=email))
+        except ValidationError as exc:
+            for msg in exc.messages:
+                messages.error(request, msg)
+            return render(request, "cotizador/activar_cuenta.html", ctx)
 
-        invitacion.used = True
-        invitacion.used_at = timezone.now()
-        invitacion.save(update_fields=["used", "used_at"])
+        try:
+            with transaction.atomic():
+                # Bloquea la fila para que el mismo código no se use dos veces a la vez
+                invitacion = InvitationCode.objects.select_for_update().get(pk=invitacion.pk)
+                if not invitacion.is_valid():
+                    raise IntegrityError("código ya utilizado")
 
-        authenticated_user = authenticate(request, username=username, password=password)
-        if authenticated_user is not None:
-            login(request, authenticated_user)
-            messages.success(request, "¡Cuenta creada e iniciaste sesión correctamente!")
-            return redirect("cotizar")
+                nuevo_usuario = User.objects.create_user(
+                    username=email,
+                    email=email,
+                    password=password,
+                )
+
+                asignar_rol(nuevo_usuario, invitacion.rol)
+
+                invitacion.used = True
+                invitacion.used_at = timezone.now()
+                invitacion.usuario = nuevo_usuario
+                invitacion.save(update_fields=["used", "used_at", "usuario"])
+        except IntegrityError:
+            messages.error(request, "No se pudo crear la cuenta: el código ya fue utilizado o el correo ya está registrado.")
+            return render(request, "cotizador/activar_cuenta.html", ctx)
+
+        # El usuario ya quedó guardado; se inicia sesión directamente
+        login(request, nuevo_usuario, backend="django.contrib.auth.backends.ModelBackend")
+        messages.success(request, "¡Cuenta creada e iniciaste sesión correctamente!")
+        return redirect("inicio")
 
     return render(request, "cotizador/activar_cuenta.html")
 
 
 @login_required
+def inicio_view(request):
+    carga = carga_vigente()
+    mis_cotizaciones = Cotizacion.objects.all() if request.user.is_staff else Cotizacion.objects.filter(usuario=request.user)
+    return render(
+        request,
+        "cotizador/inicio.html",
+        {
+            "carga": carga,
+            "n_rutas": carga.tarifas.count() if carga else 0,
+            "n_cotizaciones": mis_cotizaciones.count(),
+            "dolar": resumen_dolar(),
+        },
+    )
+
+
+def dolar_api_view(request):
+    """JSON con el dólar del día y su serie reciente (lo usa el widget de Inicio)."""
+    return JsonResponse(resumen_dolar())
+
+
+# Abierta sin iniciar sesión: el cliente pidió contraseña solo para actualizar datos (P21)
 def cotizar_view(request):
     carga = carga_vigente()
     if not carga:
-        return render(request, "cotizador/sin_planillas.html")
+        return render(request, "cotizador/sin_planilla.html")
 
     tarifas = list(carga.tarifas.all())
     origenes = sorted({t.origen for t in tarifas})
     destinos = sorted({t.destino for t in tarifas})
 
     d = dict(request.GET.items())
-    fuente_tc = None
 
-    if not d.get("tc"):
-        val_tc, fuente_tc = dolar_sugerido()
-        if val_tc is not None:
-            d["tc"] = str(val_tc).replace(".", ",")
+    # Siempre se consulta el dólar del día para mostrarlo y compararlo
+    dolar_hoy, fuente_tc, fecha_tc, nombre_tc = dolar_sugerido()
+    if not d.get("tc") and dolar_hoy is not None:
+        d["tc"] = str(dolar_hoy).replace(".", ",")
 
     if not d.get("origen") and origenes:
         d["origen"] = origenes[0]
@@ -180,8 +331,24 @@ def cotizar_view(request):
     res = None
     err = {}
 
+    aviso_tc = None
     if request.GET:
         res, err = calcular_cotizacion(carga, d)
+        if res:
+            # Enlaces para ver el detalle de cada embarcador y para el informe PDF
+            for o in res["ofertas"]:
+                q = request.GET.copy()
+                q["emb"] = str(o["tarifa"].pk)
+                o["url"] = "?" + q.urlencode()
+            q = request.GET.copy()
+            q["emb"] = str(res["tarifa"].pk)
+            res["query_informe"] = q.urlencode()
+        if res and dolar_hoy and abs(res["tc"] - dolar_hoy) / dolar_hoy > TC_TOLERANCIA:
+            aviso_tc = (
+                f"El tipo de cambio usado ({str(res['tc']).replace('.', ',')}) difiere más de "
+                f"{int(TC_TOLERANCIA * 100)}% del dólar del día ({str(dolar_hoy).replace('.', ',')}). "
+                "Revisa que sea correcto."
+            )
 
     return render(
         request,
@@ -194,8 +361,121 @@ def cotizar_view(request):
             "res": res,
             "err": err,
             "fuente_tc": fuente_tc,
+            "fecha_tc": fecha_tc,
+            "nombre_tc": nombre_tc,
+            "dolar_hoy": dolar_hoy,
+            "aviso_tc": aviso_tc,
+            "tc_min": TC_MIN,
+            "tc_max": TC_MAX,
+            "cap_20": CAP_20 // 1000,
+            "cap_40": CAP_40 // 1000,
+            "max_margen": MAX_MARGEN,
         },
     )
+
+
+# Abierta sin iniciar sesión: el cliente pidió contraseña solo para actualizar datos (P21)
+def informe_view(request):
+    """Informe PDF de la cotización calculada en pantalla (P11)."""
+    carga = carga_vigente()
+    if not carga:
+        return render(request, "cotizador/sin_planilla.html")
+    res, err = calcular_cotizacion(carga, dict(request.GET.items()))
+    if err or not res:
+        messages.error(request, "Revisa los datos de la cotización antes de generar el informe.")
+        return redirect("cotizar")
+    datos = datos_informe_desde_resultado(res, request.user)
+    return _pdf_response(informe_cotizacion_pdf(datos), "informe_cotizacion.pdf")
+
+
+@login_required
+def informe_guardada_view(request, numero):
+    """Informe PDF de una cotización del historial."""
+    cot = get_object_or_404(Cotizacion.objects.select_related("usuario", "carga"), numero=numero)
+    if not request.user.is_staff and cot.usuario_id != request.user.pk:
+        raise PermissionDenied("No puedes ver cotizaciones de otros usuarios.")
+    datos = datos_informe_desde_guardada(cot)
+    return _pdf_response(informe_cotizacion_pdf(datos), f"cotizacion_{cot.numero}.pdf")
+
+
+def _pdf_response(contenido, nombre):
+    resp = HttpResponse(contenido, content_type="application/pdf")
+    resp["Content-Disposition"] = f'attachment; filename="{nombre}"'
+    return resp
+
+
+def _oferta_resumen(o):
+    m = o["mejor"]
+    return {
+        "embarcador": o["embarcador"],
+        "tipo": o["tarifa"].tipo,
+        "c20": m["c20"],
+        "c40": m["c40"],
+        "min": str(m["min"]),
+        "max": str(m["max"]),
+        "t_min": o["tarifa"].tmin,
+        "t_max": o["tarifa"].tmax,
+        "tm_min": o["transito"]["min"],
+        "tm_max": o["transito"]["max"],
+        "es_barata": o["es_barata"],
+        "es_rapida": o["es_rapida"],
+    }
+
+
+def _detalle_desde_resultado(res):
+    m = res["mejor"]
+    tr = res["transito"]
+    det = {
+        "c20": m["c20"],
+        "c40": m["c40"],
+        "capacidad": m["capacidad"],
+        "tlc": res["tlc"],
+        "valor_merc": str(res["valor"]) if res["valor"] is not None else "",
+        "embarcador": res["embarcador"],
+        "tipo_ruta": res["tarifa"].tipo,
+        "transito": [res["tarifa"].tmin, res["tarifa"].tmax],
+        "margen": res["margen"],
+        "transito_margen": [tr["min"], tr["max"]],
+        "costo_local": str(res["costo_local"]),
+        "ofertas": [_oferta_resumen(o) for o in res["ofertas"]],
+    }
+    if m.get("imp_min"):
+        det["impuestos"] = {
+            k: [str(m["imp_min"][k]), str(m["imp_max"][k])] for k in ("cif", "arancel", "iva", "total")
+        }
+    return det
+
+
+def datos_informe_desde_resultado(res, usuario):
+    return {
+        "numero": None,
+        "fecha": timezone.localtime(),
+        "usuario": usuario.username if usuario.is_authenticated else "Invitado (sin sesión)",
+        "origen": res["origen"],
+        "destino": res["destino"],
+        "resumen": res["resumen"],
+        "tc": res["tc"],
+        "planilla": res["carga"].archivo,
+        "min": res["mejor"]["min"],
+        "max": res["mejor"]["max"],
+        "detalle": _detalle_desde_resultado(res),
+    }
+
+
+def datos_informe_desde_guardada(cot):
+    return {
+        "numero": cot.numero,
+        "fecha": timezone.localtime(cot.fecha),
+        "usuario": cot.usuario.username if cot.usuario else "",
+        "origen": cot.origen,
+        "destino": cot.destino,
+        "resumen": cot.resumen,
+        "tc": cot.tc,
+        "planilla": cot.carga.archivo if cot.carga else "",
+        "min": cot.total_min,
+        "max": cot.total_max,
+        "detalle": cot.detalle or {},
+    }
 
 
 @login_required
@@ -229,16 +509,13 @@ def guardar_view(request):
         tc=res["tc"],
         total_min=mejor["min"],
         total_max=mejor["max"],
-        detalle={
-            "c20": mejor["c20"],
-            "c40": mejor["c40"],
-            "capacidad": mejor["capacidad"],
-            "tlc": res["tlc"],
-            "valor_merc": str(res["valor"]) if res["valor"] is not None else "",
-        },
+        detalle=_detalle_desde_resultado(res),
     )
 
-    messages.success(request, f"Cotización #{cotizacion.numero} guardada en el historial.")
+    messages.success(
+        request,
+        f"Cotización #{cotizacion.numero} guardada en el historial con {res['embarcador']}.",
+    )
     return redirect("historial")
 
 
@@ -310,7 +587,7 @@ def _construir_revision(pend, post_data=None, paso=1):
 
         if errores:
             campos = []
-            for campo in ("origen", "pais", "destino", "tipo", "t20min", "t20max", "t40min", "t40max", "tmin", "tmax", "fuente"):
+            for campo in ("origen", "pais", "destino", "tipo", "t20min", "t20max", "t40min", "t40max", "tmin", "tmax", "embarcador", "fuente"):
                 val_input = (post_data or {}).get(f"f_{idx_fila}_{campo}", r.get(campo, ""))
                 campos.append({
                     "label": NOMBRES.get(campo, campo),
@@ -372,17 +649,24 @@ def _construir_revision(pend, post_data=None, paso=1):
 
     grupos_map = {}
     for fv in filas_validas:
-        llave = (norm(fv["datos"]["origen"]), norm(fv["datos"]["destino"]))
+        # Una misma ruta puede tener una oferta por embarcador (P8);
+        # solo es "repetida" si se repite ruta + embarcador
+        llave = (
+            norm(fv["datos"]["origen"]),
+            norm(fv["datos"]["destino"]),
+            norm(fv["datos"].get("embarcador", "")),
+        )
         grupos_map.setdefault(llave, []).append(fv)
 
     dup_ctx = []
     unicas = []
-    for g_idx, ((_o, _d), items) in enumerate(grupos_map.items()):
+    for g_idx, (_llave, items) in enumerate(grupos_map.items()):
         if len(items) > 1:
             dup_ctx.append({
                 "input_name": f"dup_{g_idx}",
                 "origen": items[0]["datos"]["origen"],
                 "destino": items[0]["datos"]["destino"],
+                "embarcador": items[0]["datos"].get("embarcador", ""),
                 "opciones": [
                     {"idx": it["idx"], "tarifa": it["datos"]}
                     for it in items
@@ -429,7 +713,9 @@ def revisar_view(request):
 
         elegidas = list(unicas)
         for g_idx, grupo in enumerate(dup_ctx):
-            sel = request.POST.get(f"dup_{g_idx}")
+            # Se lee el mismo nombre que se usó en el formulario (antes se usaba el
+            # índice de esta lista, que no coincidía y no dejaba confirmar)
+            sel = request.POST.get(grupo["input_name"])
             if not sel:
                 messages.error(request, f"Selecciona una opción para la ruta repetida {grupo['origen']} → {grupo['destino']}.")
                 return render(
@@ -476,6 +762,7 @@ def revisar_view(request):
                 tmin=int(item["datos"]["tmin"]),
                 tmax=int(item["datos"]["tmax"]),
                 fuente=item["datos"].get("fuente", ""),
+                embarcador=item["datos"].get("embarcador", ""),
                 manual=bool(item.get("manual", False)),
             )
             for item in elegidas
@@ -519,6 +806,37 @@ def hacer_vigente_view(request, carga_id):
 
 @login_required
 @admin_required
+@transaction.atomic
+def eliminar_planillas_view(request):
+    """Elimina una o varias planillas marcadas. La vigente no se puede eliminar."""
+    if request.method != "POST":
+        return redirect("planillas")
+
+    ids = [i for i in request.POST.getlist("ids") if i.isdigit()]
+    if not ids:
+        messages.error(request, "Marca al menos una planilla para eliminar.")
+        return redirect("planillas")
+
+    seleccion = Carga.objects.filter(pk__in=ids)
+    if seleccion.filter(vigente=True).exists():
+        messages.error(
+            request,
+            "No se puede eliminar la planilla vigente. Primero selecciona otra como vigente.",
+        )
+        return redirect("planillas")
+
+    nombres = list(seleccion.values_list("archivo", flat=True))
+    # Las cotizaciones guardadas se conservan (quedan sin planilla asociada)
+    seleccion.delete()
+    if len(nombres) == 1:
+        messages.success(request, f"Planilla «{nombres[0]}» eliminada.")
+    else:
+        messages.success(request, f"{len(nombres)} planillas eliminadas.")
+    return redirect("planillas")
+
+
+@login_required
+@admin_required
 def descargar_plantilla_view(request):
     buf = plantilla_ejemplo()
     resp = HttpResponse(
@@ -552,6 +870,7 @@ def exportar_tarifas_view(request):
         "Tarifa 40' máx",
         "Tránsito mín",
         "Tránsito máx",
+        "Embarcador",
         "Fuente",
     ])
 
@@ -568,6 +887,7 @@ def exportar_tarifas_view(request):
             float(t.t40max),
             t.tmin,
             t.tmax,
+            t.embarcador,
             t.fuente,
         ])
 
@@ -581,42 +901,47 @@ def exportar_tarifas_view(request):
     return resp
 
 
-@login_required
-def exportar_historial_view(request):
-    qs = Cotizacion.objects.select_related("usuario").order_by("-numero")
-    if not request.user.is_staff:
-        qs = qs.filter(usuario=request.user)
+FORMATOS_HISTORIAL = ("xlsx", "csv", "pdf")
+COLUMNAS_HISTORIAL = [
+    "Número",
+    "Fecha",
+    "Origen",
+    "Destino",
+    "Modo",
+    "Carga",
+    "Embarcador",
+    "Tránsito con margen (días)",
+    "Tipo de cambio (CLP)",
+    "Total mín (US$)",
+    "Total máx (US$)",
+    "Usuario",
+]
 
+
+def _fila_historial(c):
+    return [
+        c.numero,
+        timezone.localtime(c.fecha).strftime("%Y-%m-%d %H:%M") if c.fecha else "",
+        c.origen,
+        c.destino,
+        c.modo,
+        c.resumen,
+        (c.detalle or {}).get("embarcador", ""),
+        "–".join(str(x) for x in (c.detalle or {}).get("transito_margen", [])),
+        float(c.tc),
+        float(c.total_min),
+        float(c.total_max),
+        c.usuario.username if c.usuario else "",
+    ]
+
+
+def _historial_xlsx(filas):
     wb = Workbook()
     ws = wb.active
     ws.title = "Historial"
-    ws.append([
-        "Número",
-        "Fecha",
-        "Origen",
-        "Destino",
-        "Modo",
-        "Carga",
-        "Tipo de cambio (CLP)",
-        "Total mín (US$)",
-        "Total máx (US$)",
-        "Usuario",
-    ])
-
-    for c in qs:
-        ws.append([
-            c.numero,
-            c.fecha.strftime("%Y-%m-%d %H:%M") if c.fecha else "",
-            c.origen,
-            c.destino,
-            c.modo,
-            c.resumen,
-            float(c.tc),
-            float(c.total_min),
-            float(c.total_max),
-            c.usuario.username if c.usuario else "",
-        ])
-
+    ws.append(COLUMNAS_HISTORIAL)
+    for f in filas:
+        ws.append(f)
     buf = io.BytesIO()
     wb.save(buf)
     resp = HttpResponse(
@@ -625,3 +950,102 @@ def exportar_historial_view(request):
     )
     resp["Content-Disposition"] = 'attachment; filename="historial_cotizaciones.xlsx"'
     return resp
+
+
+def _historial_csv(filas):
+    buf = io.StringIO()
+    # Punto y coma: Excel en español (Chile) lo abre en columnas directamente
+    writer = csv.writer(buf, delimiter=";")
+    writer.writerow(COLUMNAS_HISTORIAL)
+    for f in filas:
+        writer.writerow([str(v).replace(".", ",") if isinstance(v, float) else v for v in f])
+    # BOM para que Excel reconozca los tildes (UTF-8)
+    resp = HttpResponse("\ufeff" + buf.getvalue(), content_type="text/csv; charset=utf-8")
+    resp["Content-Disposition"] = 'attachment; filename="historial_cotizaciones.csv"'
+    return resp
+
+
+def _historial_pdf(filas, usuario):
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.lib.units import cm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    def num(x):
+        return f"{x:,.0f}".replace(",", ".")
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buf,
+        pagesize=landscape(A4),
+        leftMargin=1.5 * cm,
+        rightMargin=1.5 * cm,
+        topMargin=1.5 * cm,
+        bottomMargin=1.5 * cm,
+        title="Historial de cotizaciones CINTAC",
+    )
+    estilos = getSampleStyleSheet()
+    elementos = [
+        Paragraph("CINTAC · Historial de cotizaciones de flete marítimo", estilos["Title"]),
+        Paragraph(
+            f"Generado el {timezone.localtime().strftime('%d-%m-%Y %H:%M')} por {usuario.username} · "
+            f"{len(filas)} cotización(es). Valores referenciales.",
+            estilos["Normal"],
+        ),
+        Spacer(1, 0.4 * cm),
+    ]
+
+    encabezado = ["N°", "Fecha", "Origen", "Destino", "Carga", "Embarcador", "Tránsito", "Dólar", "US$ mín", "US$ máx", "Usuario"]
+    datos = [encabezado] + [
+        [f[0], f[1], f[2], f[3], f[5], f[6] or "—", (f[7] + " días") if f[7] else "—",
+         f"{f[8]:.2f}".replace(".", ","), num(f[9]), num(f[10]), f[11] or "—"]
+        for f in filas
+    ]
+    tabla = Table(datos, repeatRows=1)
+    tabla.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1f2933")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, -1), 8.5),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f4f1ee")]),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#ddd5cd")),
+        ("ALIGN", (7, 1), (9, -1), "RIGHT"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LINEBELOW", (0, 0), (-1, 0), 1.5, colors.HexColor("#d9531e")),
+    ]))
+    elementos.append(tabla)
+    doc.build(elementos)
+
+    resp = HttpResponse(buf.getvalue(), content_type="application/pdf")
+    resp["Content-Disposition"] = 'attachment; filename="historial_cotizaciones.pdf"'
+    return resp
+
+
+@login_required
+def exportar_historial_view(request):
+    qs = Cotizacion.objects.select_related("usuario").order_by("-numero")
+    if not request.user.is_staff:
+        qs = qs.filter(usuario=request.user)
+
+    # Solo se exportan las cotizaciones marcadas (y que el usuario puede ver)
+    ids = [i for i in request.GET.getlist("ids") if i.isdigit()]
+    if not ids:
+        messages.error(request, "Marca al menos una cotización para exportar.")
+        return redirect("historial")
+    qs = qs.filter(pk__in=ids)
+
+    formato = request.GET.get("formato", "xlsx")
+    if formato not in FORMATOS_HISTORIAL:
+        formato = "xlsx"
+
+    filas = [_fila_historial(c) for c in qs]
+    if not filas:
+        messages.error(request, "No se encontraron cotizaciones para exportar.")
+        return redirect("historial")
+
+    if formato == "csv":
+        return _historial_csv(filas)
+    if formato == "pdf":
+        return _historial_pdf(filas, request.user)
+    return _historial_xlsx(filas)

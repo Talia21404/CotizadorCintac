@@ -79,11 +79,15 @@
     {% if dup_ctx %}
       <div class="card">
         <h2 style="margin-top: 0;">Rutas repetidas</h2>
-        <p class="nota">Elija qué tarifa usar para cada ruta. No hay ninguna opción preseleccionada.</p>
+        <p class="nota">
+          Estas filas repiten la misma ruta <b>y el mismo embarcador</b>. Elija qué tarifa usar.
+          Las ofertas de embarcadores distintos para una ruta no se consideran repetidas: se guardan todas para compararlas.
+        </p>
 
         {% for grupo in dup_ctx %}
           <div style="border-top: 1px solid var(--borde); padding: 10px 0;">
             <b>{{ grupo.origen }} → {{ grupo.destino }}</b>
+            <span class="nota">· {{ grupo.embarcador|default:"sin embarcador" }}</span>
 
             {% for op in grupo.opciones %}
               <label style="font-weight: 400; display: block; margin-top: 6px;">
@@ -123,4 +127,4 @@
       </button>
     </div>
   </form>
-{% endblock %}
+{% endblock %}
