@@ -1,16 +1,21 @@
 from django.contrib.auth.views import LogoutView
-from django.shortcuts import redirect
 from django.urls import path
 from . import views
 
 urlpatterns = [
-    path("", views.login_view, name="login"),
-    path("login/", views.login_view, name="login_page"),
+    path("", views.cotizar_view, name="cotizar"),
+    path("cotizar/", views.cotizar_view, name="cotizar"),
+    path("historial/", views.historial_view, name="historial"),
+    path("plantillas/", views.plantilla_view, name="planillas"),
+    path("plantilla/", views.plantilla_view, name="plantilla"),
+
+    path("guardar/", views.guardar_view, name="guardar"),
+    path("subir/", views.subir_view, name="subir"),
+    path("plantillas/ejemplo/", views.descargar_plantilla_view, name="descargar_plantilla"),
+    path("plantillas/<int:carga_id>/vigente/", views.hacer_vigente_view, name="hacer_vigente"),
+
+    path("login/", views.login_view, name="login"),
     path("logout/", LogoutView.as_view(next_page="login"), name="logout"),
     path("activar-cuenta/", views.activar_cuenta_view, name="activar_cuenta"),
     path("admin-codigos/generar/", views.generar_codigo_view, name="generar_codigo"),
-    path("cotizar/", lambda r: redirect("activar_cuenta"), name="cotizar"),
-    path("historial/", lambda r: redirect("activar_cuenta"), name="historial"),
-    path("planillas/", lambda r: redirect("generar_codigo"), name="planillas"),
-    path("revisar/", lambda r: redirect("generar_codigo"), name="revisar"),
 ]
