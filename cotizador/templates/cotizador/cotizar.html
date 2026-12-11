@@ -84,11 +84,11 @@
         <label for="id_tc">Tipo de cambio (CLP por US$)</label>
         <input id="id_tc" name="tc" inputmode="decimal" value="{{ d.tc|default:'' }}" required>
         {% if dolar_hoy and request.GET %}
-          <button type="button" class="link-dolar" onclick="document.getElementById('id_tc').value='{{ dolar_hoy|stringformat:"s" }}'.replace('.', ',')">Usar dólar de hoy</button>
+          <button type="button" class="link-dolar" onclick="document.getElementById('id_tc').value='{{ dolar_hoy }}'">Usar dólar del día</button>
         {% endif %}
         <div class="help">
           {% if fuente_tc == "api" %}
-            Dólar del {{ fecha_tc|date:"d-m-Y" }}: <b>{{ dolar_hoy }}</b> · fuente: {{ nombre_tc }}. Editable.
+            Dólar del {{ fecha_tc|date:"d-m-Y" }}: <b>{{ dolar_hoy }}</b>
           {% elif fuente_tc == "respaldo" %}
             <b>Último valor conocido</b> ({{ fecha_tc|date:"d-m-Y" }}, {{ nombre_tc }}): las fuentes no respondieron. Puede modificarlo.
           {% else %}
@@ -364,4 +364,4 @@
     modoSelect.addEventListener("change", actualizarModo);
     actualizarModo();
   </script>
-{% endblock %}
+{% endblock %}
