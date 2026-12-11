@@ -225,10 +225,6 @@
       {% if forloop.counter == 2 %}
         <details class="otras noprint">
           <summary>Ver otras combinaciones de contenedores ({{ res.esc|length|add:"-1" }})</summary>
-          <p class="nota">
-            Mismo embarcador y misma tarifa, repartiendo la carga en otros tamaños de contenedor.
-            Todas cuestan más que la recomendada; se muestran solo como referencia.
-          </p>
       {% endif %}
       {% with es_mejor=forloop.first|yesno:"1," múltiples=res.esc|length %}
         <div class="card {% if forloop.first and múltiples > 1 %}best{% endif %}">
